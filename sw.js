@@ -1,5 +1,6 @@
-const CACHE = 'bfd-hydrants-v82';
-const SHELL = ['./','./index.html','./manifest.json','./privacy.html'];
+const CACHE = 'bfd-hydrants-v83';
+const SHELL = ['./','./index.html','./manifest.json','./privacy.html',
+                './icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));

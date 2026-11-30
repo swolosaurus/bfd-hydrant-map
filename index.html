@@ -761,6 +761,15 @@ const BUILDING_RADIUS_FEET = 350;
 //  STATE
 // ─────────────────────────────────────────────
 let map, geocoder, incidentMarker, infoWindow;
+
+// Google Maps may be unavailable — airplane mode, dead cell in a basement,
+// API outage. The app must keep working without it: hydrants, alarm boxes,
+// districts and running cards all live in IndexedDB and need no network.
+// Every call that touches the map is guarded by these, so a missing basemap
+// degrades the app instead of killing it.
+const mapsAvailable = () => !!(window.google && window.google.maps);
+const mapReady      = () => !!map;
+let _booted = false;
 let hydrantMarkers   = [];
 let boxMarkers       = [];
 let hydrantsData     = [];
@@ -891,6 +900,7 @@ function pointInPolygon(lat, lng, ring) {
 }
 
 function drawBuildings(features, lat, lng) {
+  if (!mapReady()) return;
   buildingPolygons.forEach(p => p.setMap(null));
   buildingPolygons = [];
   features.forEach(f => {
@@ -1289,6 +1299,7 @@ function drawBoxesOverlay(lat, lng) {
   boxMarkers.forEach(m => m.setMap(null));
   boxMarkers = [];
   if (!_allBoxes || !_allBoxes.length) return;
+  if (!mapReady()) return;          // no basemap to draw dots on
 
   const dLat = BOX_OVERLAY_RADIUS_FEET / 364000;
   const dLng = dLat / Math.cos(lat * Math.PI / 180);
@@ -1542,6 +1553,11 @@ function search() {
   if (!parseBoxNumber(raw)) _explicitBox = false;
   const addr = parseNowForce(raw);
   showLoad('Locating ' + addr + '…');
+  if (!geocoder) {
+    hideLoad();
+    setStatus('⚠️  Offline — address lookup needs a signal. Type a box number or use the location button.');
+    return;
+  }
   geocoder.geocode({ address: addr, region: 'us' }, (results, status) => {
     if (status !== 'OK' || !results.length) {
       hideLoad();
@@ -1597,6 +1613,14 @@ async function runLatLngSearch(latlng, opts = {}) {
   }
 
   // No usable clipboard text — reverse-geocode the coords.
+  // Offline there is no reverse geocoder, but the coords are all the hydrant
+  // lookup actually needs — so label the search with them and carry on. This
+  // is the path the location button takes, and it works with no signal.
+  if (!geocoder) {
+    document.getElementById('addressInput').value = latlng;
+    showHydrants(lat, lng, latlng);
+    return;
+  }
   geocoder.geocode({ location: { lat, lng } }, (results, status) => {
     let label = latlng;
     if (status === 'OK' && results.length) {
@@ -2086,26 +2110,28 @@ async function showHydrants(lat, lng, label) {
   showLoad('Loading hydrants…');
   lastLat = lat; lastLng = lng; lastAddr = label;
 
-  map.setCenter({ lat, lng });
-  map.setZoom(17);
+  if (mapReady()) {
+    map.setCenter({ lat, lng });
+    map.setZoom(17);
 
-  // Incident marker
-  if (incidentMarker) incidentMarker.setMap(null);
-  incidentMarker = new google.maps.Marker({
-    position: { lat, lng }, map,
-    title: label,
-    icon: {
-      path: google.maps.SymbolPath.CIRCLE,
-      scale: 16,
-      fillColor: '#C8102E',
-      fillOpacity: 1,
-      strokeColor: '#fff',
-      strokeWeight: 3,
-    },
-    label: { text: '🔥', fontSize: '14px' },
-    zIndex: 1000,
-  });
-  incidentMarker.addListener('click', () => showIncidentInfo(lat, lng, label));
+    // Incident marker
+    if (incidentMarker) incidentMarker.setMap(null);
+    incidentMarker = new google.maps.Marker({
+      position: { lat, lng }, map,
+      title: label,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 16,
+        fillColor: '#C8102E',
+        fillOpacity: 1,
+        strokeColor: '#fff',
+        strokeWeight: 3,
+      },
+      label: { text: '🔥', fontSize: '14px' },
+      zIndex: 1000,
+    });
+    incidentMarker.addListener('click', () => showIncidentInfo(lat, lng, label));
+  }
 
   // Header label + separate district badge
   const shortLabel = label.length > 35 ? label.slice(0, 34) + '…' : label;
@@ -2190,7 +2216,7 @@ async function showHydrants(lat, lng, label) {
   const COLORS  = ['#FF3B30','#FF9F0A','#FFD60A','#0A84FF'];
   const TCOLORS = ['#fff',   '#000',   '#000',   '#fff'];
 
-  hydrants.forEach((h, i) => {
+  if (mapReady()) hydrants.forEach((h, i) => {
     const color  = COLORS[Math.min(i, 3)];
     const tcolor = TCOLORS[Math.min(i, 3)];
     const marker = new google.maps.Marker({
@@ -2241,6 +2267,7 @@ async function showHydrants(lat, lng, label) {
 //  INFO WINDOWS
 // ─────────────────────────────────────────────
 function showIncidentInfo(lat, lng, label) {
+  if (!mapReady()) return;
   if (!infoWindow) infoWindow = new google.maps.InfoWindow();
   infoWindow.setContent(`
     <div style="font-family:-apple-system,sans-serif;padding:4px 2px;min-width:180px">
@@ -2250,6 +2277,7 @@ function showIncidentInfo(lat, lng, label) {
 }
 
 function showHydrantInfo(marker, h, i) {
+  if (!mapReady() || !marker) return;
   if (!infoWindow) infoWindow = new google.maps.InfoWindow();
   if (!h) h = hydrantsData[i] || null;
   if (!h) { infoWindow.open(map, marker); return; }
@@ -2269,6 +2297,7 @@ function showHydrantInfo(marker, h, i) {
 //  PANEL CONTROLS
 // ─────────────────────────────────────────────
 function panToHydrant(i, lat, lng) {
+  if (!mapReady()) { scrollToRow(i); return; }   // offline: list only
   map.panTo({ lat, lng });
   if (map.getZoom() < 18) map.setZoom(18);
   showHydrantInfo(hydrantMarkers[i], hydrantsData[i] || null, i);
@@ -2293,7 +2322,8 @@ function hideLoad()     { document.getElementById('loading').classList.remove('s
 // ─────────────────────────────────────────────
 //  GOOGLE MAPS INIT
 // ─────────────────────────────────────────────
-window.initMap = function() {
+// The Google Maps half of the bootstrap. Only runs when the API loaded.
+function initMapLayer() {
   geocoder = new google.maps.Geocoder();
   infoWindow = new google.maps.InfoWindow();
 
@@ -2328,6 +2358,13 @@ window.initMap = function() {
       { featureType:'transit',               stylers:[{visibility:'off'}] },
     ],
   });
+}
+
+// Everything below is map-independent and MUST run even with no signal.
+// This used to live inside the Google Maps callback, which meant a failed
+// script load left the app a dead shell — every listener unattached, with a
+// full hydrant database sitting unreachable in IndexedDB.
+function initUI() {
 
   // ── Event listeners ──
   document.getElementById('locBtn').addEventListener('click', useLocation);
@@ -2591,6 +2628,7 @@ window.initMap = function() {
   if (navigator.geolocation) {
     locationWatchId = navigator.geolocation.watchPosition(
       pos => {
+        if (!mapReady()) return;     // no basemap to put the dot on
         const ulat = pos.coords.latitude;
         const ulng = pos.coords.longitude;
         if (!userLocationMarker) {
@@ -2664,17 +2702,81 @@ window.initMap = function() {
     if (!document.hidden) setTimeout(tryClipboard, 150);
   });
   window.addEventListener('focus', () => setTimeout(tryClipboard, 150));
-};
+}
 
 // ─────────────────────────────────────────────
-//  LOAD GOOGLE MAPS API
+//  BOOT
 // ─────────────────────────────────────────────
-(function() {
+// Online, the Maps script calls initMap. Offline it never loads, so onerror
+// boots the UI without it — plus a timeout, because a request that stalls on
+// a dying signal may never fire onerror at all.
+function bootUIOnce() {
+  if (_booted) return false;
+  _booted = true;
+  initUI();
+  return true;
+}
+
+// Google Maps callback. May fire late — after we already booted offline —
+// if the signal comes back, so it has to cope with a UI that is already live.
+window.initMap = function() {
+  if (!map && mapsAvailable()) {
+    hideOfflineMapNotice();      // remove before Maps takes over the div
+    initMapLayer();
+  }
+  if (!bootUIOnce() && lastLat != null) {
+    showHydrants(lastLat, lastLng, lastAddr);   // redraw onto the new basemap
+  }
+};
+
+function bootOffline() {
+  if (_booted) return;
+  showOfflineMapNotice();
+  bootUIOnce();
+}
+
+function showOfflineMapNotice() {
+  if (document.getElementById('offline-map-notice')) return;
+  const host = document.getElementById('map');
+  if (!host) return;
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const el = document.createElement('div');
+  el.id = 'offline-map-notice';
+  el.style.cssText =
+    'position:absolute;inset:0;z-index:5;pointer-events:none;' +
+    'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+    'gap:10px;padding:24px;text-align:center;background:#242f3e;' +
+    'color:#9ca5b3;font-size:14px;line-height:1.5';
+  el.innerHTML =
+    '<div style="font-size:34px">📶</div>' +
+    '<div style="font-weight:700;font-size:15px;color:#e8eaed">No signal — map unavailable</div>' +
+    '<div>Hydrants, alarm boxes and running cards<br>still work from this phone.</div>';
+  host.appendChild(el);
+}
+
+function hideOfflineMapNotice() {
+  const el = document.getElementById('offline-map-notice');
+  if (el) el.remove();
+}
+
+let _mapsRetrying = false;
+function loadMapsScript() {
   const s = document.createElement('script');
   s.src = `https://maps.googleapis.com/maps/api/js?key=${GMAPS_KEY}&callback=initMap&loading=async`;
   s.async = true; s.defer = true;
+  s.onerror = bootOffline;
   document.head.appendChild(s);
-})();
+}
+
+loadMapsScript();
+setTimeout(bootOffline, 6000);
+
+// Signal came back — pull the basemap in without making the user reload.
+window.addEventListener('online', () => {
+  if (map || mapsAvailable() || _mapsRetrying) return;
+  _mapsRetrying = true;
+  loadMapsScript();
+});
 
 // ─────────────────────────────────────────────
 //  SERVICE WORKER
@@ -2710,7 +2812,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v82';
+  const ver = 'v83';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
