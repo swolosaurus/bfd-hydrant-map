@@ -135,13 +135,20 @@
 
 const BUILD = 'next-0.1';
 
-// BLOCKED: build.protomaps.com serves range requests (206) but sends NO
-// Access-Control-Allow-Origin, so a browser cannot read it — curl works,
-// fetch() does not. Their daily planet builds are download-only by design.
-// The basemap therefore stays blank until we host our own extract somewhere
-// CORS-enabled (Cloudflare R2). Same code path, different URL.
-// Fonts and sprites on protomaps.github.io DO send ACAO:* and work fine.
-const PM_URL = 'https://build.protomaps.com/20260811.pmtiles';
+// Our own Boston extract, served from this same origin — so no CORS at all.
+// Cut from build.protomaps.com/20260811.pmtiles with:
+//
+//   pmtiles extract <src> boston.pmtiles --maxzoom=15 \
+//     --bbox=-71.2857,42.1851,-70.9412,42.4678
+//
+// The bbox is the bounding box of all 25,766 hydrants plus ~1.4 mi of margin,
+// so the basemap covers exactly the area we have data for. 37.8 MB at z15
+// (z14 would be 15 MB if that ever needs to shrink).
+//
+// Do NOT point this at build.protomaps.com directly: it answers range
+// requests with 206 but sends no Access-Control-Allow-Origin, so curl works
+// and the browser is refused. Their planet builds are download-only.
+const PM_URL = './boston.pmtiles';
 
 const HYDRANT_BUNDLE_URL = '../boston_hydrants.json.gz';
 const HYDRANT_BUNDLE_VER = 4;
