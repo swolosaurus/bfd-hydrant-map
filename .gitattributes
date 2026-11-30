@@ -1,0 +1,3 @@
+# Vector tile archives and glyph PBFs must never be line-ending converted.
+*.pmtiles binary
+*.pbf     binary

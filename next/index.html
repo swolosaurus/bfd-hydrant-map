@@ -4,9 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0d0f15">
 <title>Hydrant Maps — next</title>
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<!-- Everything is same-origin and vendored. Nothing here may depend on a CDN,
+     a tile server or a font server at run time: the whole point of this build
+     is that it works with the radio off. -->
+<link rel="stylesheet" href="./vendor/maplibre-gl.css">
 <style>
   :root {
     --bg:      #11131a;
@@ -15,6 +19,7 @@
     --text:    #e8eaed;
     --muted:   #9aa0ab;
     --red:     #c8102e;
+    --green:   #30d158;
     --b1:#ff3b30; --b2:#ff9f0a; --b3:#ffd60a; --bn:#0a84ff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -37,8 +42,7 @@
     color: #6f7684; border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px;
   }
 
-  #search { display: flex; gap: 8px; padding: 10px 12px; background: #0d0f15;
-            border-bottom: 1px solid var(--line); }
+  #search { display: flex; gap: 8px; padding: 10px 12px 8px; background: #0d0f15; }
   #latlng {
     flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--line); background: #0a0c11; color: var(--text); font-size: 15px;
@@ -49,6 +53,22 @@
     background: var(--red); color: #fff;
   }
   button.act.ghost { background: #222633; color: var(--text); }
+  button.act.sm { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
+  button.act[disabled] { opacity: .55; }
+
+  /* Offline storage bar — the state that matters most in this build. */
+  #offbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 12px 9px; background: #0d0f15;
+    border-bottom: 1px solid var(--line);
+  }
+  #offstate { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  #offstate .dot { width: 7px; height: 7px; border-radius: 50%; background: #5d6472; flex: 0 0 7px; }
+  #offstate.ok  .dot { background: var(--green); }
+  #offstate.net .dot { background: #ff9f0a; }
+  #offbar .sp { margin-left: auto; }
+  #dlbar { height: 3px; background: #0a0c11; }
+  #dlfill { height: 100%; width: 0; background: var(--green); transition: width .15s linear; }
 
   #mapwrap { position: relative; flex: 1; min-height: 0; }
   #map { position: absolute; inset: 0; }
@@ -103,6 +123,13 @@
     <button class="act" id="locBtn">📍</button>
   </div>
 
+  <div id="offbar">
+    <div id="offstate"><span class="dot"></span><span id="offtext">checking storage…</span></div>
+    <button class="act sm sp" id="dlBtn" hidden>Download map</button>
+    <button class="act sm ghost sp" id="rmBtn" hidden>Remove</button>
+  </div>
+  <div id="dlbar"><div id="dlfill"></div></div>
+
   <div id="mapwrap">
     <div id="map"></div>
     <div id="basemapState">basemap: starting…</div>
@@ -112,28 +139,35 @@
   <div id="panel"><div class="empty">No search yet.</div></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/protomaps-themes-base@4.5.0/dist/protomaps-themes-base.js"></script>
+<script src="./vendor/maplibre-gl.js"></script>
+<script src="./vendor/pmtiles.js"></script>
+<script src="./vendor/protomaps-themes-base.js"></script>
 <script>
 // ─────────────────────────────────────────────────────────────────────────────
 //  Hydrant Maps — NEXT
 //
 //  Parallel rebuild on MapLibre GL + Protomaps PMTiles, replacing Google Maps.
-//  The point is a basemap that can live ON the phone: PMTiles is a single
-//  archive read by HTTP range request, so the same code path works against a
-//  remote URL today and a locally stored file once we ship an extract.
+//  The reason for the rebuild is the one thing Google cannot give us: a
+//  basemap that lives ON the phone. PMTiles is a single archive read by byte
+//  range, so the same code path works against a URL (streaming) or against a
+//  Blob held in IndexedDB (on device) — see basemapSourceUrl().
 //
-//  Nothing here touches the live app. It shares the data bundles one directory
-//  up but uses its own IndexedDB so a bug in here cannot corrupt the real app's
-//  cache.
+//  Nothing here touches the live app. It shares the hydrant bundle one
+//  directory up but uses its own IndexedDB and its own service worker scope,
+//  so a bug in here cannot corrupt the real app's cache.
 //
-//  STATUS: scaffold. Basemap + hydrant search + ranked panel.
-//  NOT YET: alarm boxes, districts, running cards, buildings, offline extract,
-//  service worker, address geocoding.
+//  STATUS: basemap (streaming + on device) · hydrant search · ranked panel.
+//  NOT YET: alarm boxes, districts, running cards, buildings, geocoding.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.1';
+const BUILD = 'next-0.2';
+
+// Absolute base for this directory. It must be absolute, not './…': MapLibre
+// requests glyphs from inside a worker created from a blob: URL, where a
+// relative path has no sane base to resolve against. Built by hand rather
+// than with new URL() because the URL parser percent-encodes the {fontstack}
+// and {range} braces, and MapLibre matches those placeholders literally.
+const HERE = document.baseURI.replace(/[^/]*$/, '');
 
 // Our own Boston extract, served from this same origin — so no CORS at all.
 // Cut from build.protomaps.com/20260811.pmtiles with:
@@ -148,22 +182,30 @@ const BUILD = 'next-0.1';
 // Do NOT point this at build.protomaps.com directly: it answers range
 // requests with 206 but sends no Access-Control-Allow-Origin, so curl works
 // and the browser is refused. Their planet builds are download-only.
-const PM_URL = './boston.pmtiles';
+const PM_REMOTE    = HERE + 'boston.pmtiles';
+const PM_BYTES     = 39610855;
+const PM_LOCAL_KEY = 'boston-local';          // protocol key for the stored copy
+const PM_IDB_KEY   = 'basemap_v1';            // bump to invalidate a stored copy
 
 const HYDRANT_BUNDLE_URL = '../boston_hydrants.json.gz';
 const HYDRANT_BUNDLE_VER = 4;
 const RADIUS_FEET = 500;
 
 const BOSTON = { lng: -71.0589, lat: 42.3601 };
+const FORCE_REMOTE = /[?&]remote=1/.test(location.search);  // for testing
 
 let map = null, mapLoaded = false;
 let _allHydrants = null;
 let hydrantsData = [];
+let lastLat = null, lastLng = null;
+let basemapMode = 'remote';                   // 'remote' | 'local'
+let pmProtocol = null;
 
 // ── tiny DOM helpers ─────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
 const setStatus = m => { $('status').textContent = m; };
 const setBasemapState = m => { $('basemapState').textContent = 'basemap: ' + m; };
+const mb = n => (n / 1048576).toFixed(1) + ' MB';
 
 // ── geo helpers (identical math to the live app) ─────────────────────────────
 function haversine(lat1, lon1, lat2, lon2) {
@@ -196,31 +238,38 @@ function idbOpen() {
   });
   return _idb;
 }
+// These throw. The basemap download has to know when a write failed — quietly
+// falling back to streaming after a 38 MB download would be a lie. Callers
+// that genuinely don't care add their own .catch().
 async function idbGet(key) {
-  try {
-    const db = await idbOpen();
-    return await new Promise((res, rej) => {
-      const q = db.transaction(IDB_STORE).objectStore(IDB_STORE).get(key);
-      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
-    });
-  } catch(e) { return null; }
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const q = db.transaction(IDB_STORE).objectStore(IDB_STORE).get(key);
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
 }
 async function idbPut(key, val) {
-  try {
-    const db = await idbOpen();
-    await new Promise((res, rej) => {
-      const t = db.transaction(IDB_STORE, 'readwrite');
-      t.objectStore(IDB_STORE).put(val, key);
-      t.oncomplete = res; t.onerror = () => rej(t.error);
-    });
-  } catch(e) { /* quota or private mode — fall back to network each time */ }
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const t = db.transaction(IDB_STORE, 'readwrite');
+    t.objectStore(IDB_STORE).put(val, key);
+    t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+async function idbDel(key) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const t = db.transaction(IDB_STORE, 'readwrite');
+    t.objectStore(IDB_STORE).delete(key);
+    t.oncomplete = res; t.onerror = () => rej(t.error);
+  });
 }
 
 // ── hydrant bundle ───────────────────────────────────────────────────────────
 async function ensureHydrants() {
   if (_allHydrants) return true;
   const key = `hydrants_v${HYDRANT_BUNDLE_VER}`;
-  const cached = await idbGet(key);
+  const cached = await idbGet(key).catch(() => null);
   if (Array.isArray(cached) && cached.length > 1000) {
     _allHydrants = cached;
     return true;
@@ -231,7 +280,7 @@ async function ensureHydrants() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const stream = r.body.pipeThrough(new DecompressionStream('gzip'));
     _allHydrants = await new Response(stream).json();
-    idbPut(key, _allHydrants);
+    idbPut(key, _allHydrants).catch(() => {});   // quota / private mode
     return true;
   } catch(e) {
     console.warn('hydrant bundle failed', e);
@@ -254,37 +303,196 @@ function hydrantsNear(lat, lng) {
   return out.sort((a, b) => a.dist - b.dist);
 }
 
+// ── offline basemap ──────────────────────────────────────────────────────────
+//
+// A pmtiles Source is a two-method interface: getKey() names it, getBytes()
+// hands back a byte range. That is the whole reason this format was chosen —
+// reading a range out of a Blob held in IndexedDB is the same operation as a
+// 206 from a web server, so the renderer cannot tell the difference.
+//
+// Blobs in IndexedDB are backed by disk in Chrome, and blob.slice() reads only
+// the slice, so a 38 MB archive never lands in the JS heap.
+class BlobSource {
+  constructor(blob, key) { this.blob = blob; this.key = key; }
+  getKey() { return this.key; }
+  async getBytes(offset, length) {
+    return { data: await this.blob.slice(offset, offset + length).arrayBuffer() };
+  }
+}
+
+function ensureProtocol() {
+  if (!pmProtocol) {
+    pmProtocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', pmProtocol.tile);
+  }
+  return pmProtocol;
+}
+
+// A stored archive is only trusted if it is the right length and still starts
+// with the PMTiles magic. A download cut short by a dropped signal would
+// otherwise be kept and render as a blank city.
+async function readStoredBasemap() {
+  if (FORCE_REMOTE) return null;
+  let blob;
+  try { blob = await idbGet(PM_IDB_KEY); } catch(e) { return null; }
+  if (!blob || typeof blob.slice !== 'function') return null;
+  if (blob.size !== PM_BYTES) {
+    console.warn('stored basemap is', blob.size, 'bytes, expected', PM_BYTES);
+    idbDel(PM_IDB_KEY).catch(() => {});
+    return null;
+  }
+  try {
+    const magic = new Uint8Array(await blob.slice(0, 7).arrayBuffer());
+    if (String.fromCharCode(...magic) !== 'PMTiles') throw new Error('bad magic');
+  } catch(e) {
+    console.warn('stored basemap unreadable', e);
+    idbDel(PM_IDB_KEY).catch(() => {});
+    return null;
+  }
+  return blob;
+}
+
+function useLocalBasemap(blob) {
+  ensureProtocol().add(new pmtiles.PMTiles(new BlobSource(blob, PM_LOCAL_KEY)));
+  basemapMode = 'local';
+}
+
+const basemapSourceUrl = () =>
+  'pmtiles://' + (basemapMode === 'local' ? PM_LOCAL_KEY : PM_REMOTE);
+
+function paintStorageBar() {
+  const on  = basemapMode === 'local';
+  $('offstate').className = on ? 'ok' : 'net';
+  $('offtext').textContent = on
+    ? `Map on device · ${mb(PM_BYTES)} · works with no signal`
+    : (navigator.onLine ? `Streaming · ${mb(PM_BYTES)} not downloaded`
+                        : 'No signal and no downloaded map');
+  $('dlBtn').hidden = on;
+  $('rmBtn').hidden = !on;
+  $('dlBtn').textContent = `Download map · ${mb(PM_BYTES)}`;
+  $('dlfill').style.width = on ? '100%' : '0';
+}
+
+async function downloadBasemap() {
+  const btn = $('dlBtn');
+  btn.disabled = true;
+  const say = m => { $('offstate').className = 'net'; $('offtext').textContent = m; };
+
+  try {
+    // Without this the browser may evict the archive under storage pressure,
+    // and it would do it silently — the worst possible failure for something
+    // you only find out about on a street with no bars.
+    if (navigator.storage && navigator.storage.persist) {
+      try { await navigator.storage.persist(); } catch(e) {}
+    }
+
+    say('Downloading map…  0%');
+    const r = await fetch(PM_REMOTE, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = Number(r.headers.get('content-length')) || PM_BYTES;
+
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0, shown = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      const pct = Math.floor(got / total * 100);
+      $('dlfill').style.width = pct + '%';
+      if (pct !== shown) { shown = pct; say(`Downloading map…  ${pct}%  (${mb(got)})`); }
+    }
+    if (got !== total) throw new Error(`short read: ${got} of ${total}`);
+
+    say('Saving…');
+    const blob = new Blob(chunks, { type: 'application/octet-stream' });
+    chunks.length = 0;
+    await idbPut(PM_IDB_KEY, blob);
+
+    const stored = await readStoredBasemap();
+    if (!stored) throw new Error('verification failed after save');
+
+    useLocalBasemap(stored);
+    paintStorageBar();
+    setStatus('Map stored on device. Airplane mode is fine now.');
+    rebuildMap();
+  } catch(e) {
+    console.warn('basemap download failed', e);
+    idbDel(PM_IDB_KEY).catch(() => {});
+    $('dlfill').style.width = '0';
+    say('Download failed — ' + (e.message || e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function removeBasemap() {
+  $('rmBtn').disabled = true;
+  try { await idbDel(PM_IDB_KEY); } catch(e) {}
+  if (pmProtocol) pmProtocol.tiles.delete(PM_LOCAL_KEY);
+  basemapMode = 'remote';
+  paintStorageBar();
+  setStatus('Downloaded map removed.');
+  rebuildMap();
+  $('rmBtn').disabled = false;
+}
+
 // ── basemap ──────────────────────────────────────────────────────────────────
+
+// Upstream's label expressions are built for bilingual maps: when a place
+// carries an alternate `name2`, they stack it under the English name. In
+// Boston that renders "Boston / Boston", "Cambridge / Cambridge" on every
+// town. We only ever want one English name, so every label layer that reads
+// a name gets a flat one. address_label reads addr_housenumber, not a name,
+// and is left alone — hence the test rather than a blanket override.
+const EN_LABEL = ['coalesce', ['get', 'name:en'], ['get', 'name']];
+function englishLabels(layers) {
+  for (const l of layers) {
+    if (l.type !== 'symbol' || !l.layout) continue;
+    const tf = JSON.stringify(l.layout['text-field']);
+    if (tf && tf.includes('name:en')) l.layout['text-field'] = EN_LABEL;
+  }
+  return layers;
+}
+
+function basemapStyle() {
+  return {
+    version: 8,
+    // Glyphs and sprite are served from this origin, not protomaps.github.io.
+    // On a CDN they are a silent offline failure: streets render, every name
+    // disappears, and nothing is logged.
+    glyphs: HERE + 'fonts/{fontstack}/{range}.pbf',
+    sprite: HERE + 'sprites/dark',
+    sources: {
+      protomaps: {
+        type: 'vector',
+        url: basemapSourceUrl(),
+        attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
+      },
+    },
+    // Two traps here, both silent — neither throws, both just give you a
+    // map that looks nearly right:
+    //   1. The theme must be an OBJECT from namedTheme(). Passing the
+    //      string 'dark' yields 52 layers with undefined colours.
+    //   2. The third argument is an OPTIONS OBJECT, {lang, script}. Pass a
+    //      bare 'en' and you silently get the no-labels variant: 57 layers,
+    //      zero symbol layers, streets with no names, nothing logged.
+    //      {lang:'en'} gives 68 layers including the 11 label layers.
+    layers: englishLabels(protomaps_themes_base.layers(
+      'protomaps', protomaps_themes_base.namedTheme('dark'), { lang: 'en' })),
+  };
+}
+
 function buildMap() {
-  const protocol = new pmtiles.Protocol();
-  maplibregl.addProtocol('pmtiles', protocol.tile);
+  ensureProtocol();
 
   map = new maplibregl.Map({
     container: 'map',
     center: [BOSTON.lng, BOSTON.lat],
     zoom: 12,
     attributionControl: { compact: true },
-    style: {
-      version: 8,
-      glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-      sprite: 'https://protomaps.github.io/basemaps-assets/sprites/v4/dark',
-      sources: {
-        protomaps: {
-          type: 'vector',
-          url: 'pmtiles://' + PM_URL,
-          attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
-        },
-      },
-      // Two traps here, both silent:
-      //   1. The theme must be an OBJECT from namedTheme(). Passing the
-      //      string 'dark' yields 52 layers with undefined colours.
-      //   2. layers(src, theme, lang) returns the NO-LABELS variant — 57
-      //      layers, zero symbol layers, so you get streets with no names
-      //      and no error. layersWithCustomTheme(src, theme, lang, script)
-      //      returns 68, including the 11 label layers.
-      layers: protomaps_themes_base.layersWithCustomTheme(
-        'protomaps', protomaps_themes_base.namedTheme('dark'), 'en', 'latin'),
-    },
+    style: basemapStyle(),
   });
 
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -295,7 +503,8 @@ function buildMap() {
 
   map.on('load', () => {
     mapLoaded = true;
-    setBasemapState('Protomaps · Boston extract');
+    setBasemapState(basemapMode === 'local'
+      ? 'Protomaps · on device' : 'Protomaps · streaming');
 
     map.addSource('incident', { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants', { type: 'geojson', data: emptyFC() });
@@ -315,7 +524,8 @@ function buildMap() {
       layout: {
         'text-field': ['get', 'rank'],
         // basemaps-assets ships Regular/Medium/Italic — "Noto Sans Bold" 404s
-        // and the labels vanish with no error.
+        // and the labels vanish with no error. Our local fonts/ mirrors only
+        // those three stacks, for the same reason.
         'text-font': ['Noto Sans Medium'],
         'text-size': 12,
         'text-allow-overlap': true,
@@ -344,7 +554,18 @@ function buildMap() {
     });
     map.on('mouseenter', 'hydrant-dot', () => map.getCanvas().style.cursor = 'pointer');
     map.on('mouseleave', 'hydrant-dot', () => map.getCanvas().style.cursor = '');
+
+    if (lastLat != null) paintHydrantsOnMap(false);
   });
+}
+
+// Swapping a source URL in place means tearing down the vector tile worker
+// state by hand. A full rebuild is one line and only happens when the user
+// downloads or removes the archive.
+function rebuildMap() {
+  if (map) { try { map.remove(); } catch(e) {} }
+  map = null; mapLoaded = false;
+  buildMap();
 }
 
 const emptyFC = () => ({ type: 'FeatureCollection', features: [] });
@@ -357,31 +578,36 @@ const COLORS  = ['#ff3b30', '#ff9f0a', '#ffd60a', '#0a84ff'];
 const TCOLORS = ['#ffffff', '#000000', '#000000', '#ffffff'];
 const BADGES  = ['b1', 'b2', 'b3', 'bn'];
 
+function paintHydrantsOnMap(ease = true) {
+  if (!mapLoaded || lastLat == null) return;
+  map.getSource('incident').setData({
+    type: 'FeatureCollection', features: [pt(lastLng, lastLat, {})],
+  });
+  map.getSource('hydrants').setData({
+    type: 'FeatureCollection',
+    features: hydrantsData.map((h, i) => pt(h.lng, h.lat, {
+      rank: String(i + 1),
+      color: COLORS[Math.min(i, 3)],
+      tcolor: TCOLORS[Math.min(i, 3)],
+      dist: Math.round(h.dist),
+      dir: h.dir,
+      id: h.id,
+    })),
+  });
+  if (ease) map.easeTo({ center: [lastLng, lastLat], zoom: 17, duration: 600 });
+  else      map.jumpTo({ center: [lastLng, lastLat], zoom: 17 });
+}
+
 async function showHydrants(lat, lng) {
   if (!await ensureHydrants()) {
     setStatus('⚠️  Hydrant database unavailable.');
     return;
   }
-  const list = hydrantsNear(lat, lng);
-  hydrantsData = list;
+  lastLat = lat; lastLng = lng;
+  hydrantsData = hydrantsNear(lat, lng);
+  const list = hydrantsData;
 
-  if (mapLoaded) {
-    map.getSource('incident').setData({
-      type: 'FeatureCollection', features: [pt(lng, lat, {})],
-    });
-    map.getSource('hydrants').setData({
-      type: 'FeatureCollection',
-      features: list.map((h, i) => pt(h.lng, h.lat, {
-        rank: String(i + 1),
-        color: COLORS[Math.min(i, 3)],
-        tcolor: TCOLORS[Math.min(i, 3)],
-        dist: Math.round(h.dist),
-        dir: h.dir,
-        id: h.id,
-      })),
-    });
-    map.easeTo({ center: [lng, lat], zoom: 17, duration: 600 });
-  }
+  paintHydrantsOnMap(true);
 
   $('panel').innerHTML = list.length ? list.map((h, i) => `
     <div class="h-row" data-i="${i}">
@@ -428,9 +654,30 @@ $('panel').addEventListener('click', e => {
   if (h) map.easeTo({ center: [h.lng, h.lat], zoom: 19, duration: 500 });
 });
 
+$('dlBtn').addEventListener('click', downloadBasemap);
+$('rmBtn').addEventListener('click', removeBasemap);
+addEventListener('online',  paintStorageBar);
+addEventListener('offline', paintStorageBar);
+
+// ── boot ─────────────────────────────────────────────────────────────────────
 $('verTag').textContent = BUILD;
-buildMap();
-ensureHydrants().then(ok => { if (ok) setStatus('Ready. Tap 📍 or enter coordinates.'); });
+
+(async () => {
+  const stored = await readStoredBasemap();
+  if (stored) useLocalBasemap(stored);
+  paintStorageBar();
+  buildMap();
+  const ok = await ensureHydrants();
+  setStatus(ok ? 'Ready. Tap 📍 or enter coordinates.'
+               : '⚠️  Hydrant database unavailable.');
+})();
+
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .catch(e => console.warn('sw register failed', e));
+  });
+}
 </script>
 </body>
 </html>
