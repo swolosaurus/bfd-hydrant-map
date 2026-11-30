@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Hydrant Maps — next</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<style>
+  :root {
+    --bg:      #11131a;
+    --panel:   #181b23;
+    --line:    #262b36;
+    --text:    #e8eaed;
+    --muted:   #9aa0ab;
+    --red:     #c8102e;
+    --b1:#ff3b30; --b2:#ff9f0a; --b3:#ffd60a; --bn:#0a84ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+    background: #0d0f15; border-bottom: 1px solid var(--line);
+  }
+  header .mark { font-size: 20px; }
+  header h1 { font-size: 15px; font-weight: 800; letter-spacing: .08em; margin: 0; }
+  header .tag {
+    margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: .1em;
+    color: #6f7684; border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px;
+  }
+
+  #search { display: flex; gap: 8px; padding: 10px 12px; background: #0d0f15;
+            border-bottom: 1px solid var(--line); }
+  #latlng {
+    flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #0a0c11; color: var(--text); font-size: 15px;
+  }
+  #latlng::placeholder { color: #5d6472; }
+  button.act {
+    border: 0; border-radius: 10px; padding: 10px 14px; font-size: 15px; font-weight: 700;
+    background: var(--red); color: #fff;
+  }
+  button.act.ghost { background: #222633; color: var(--text); }
+
+  #mapwrap { position: relative; flex: 1; min-height: 0; }
+  #map { position: absolute; inset: 0; }
+
+  #basemapState {
+    position: absolute; left: 10px; bottom: 10px; z-index: 3;
+    font-size: 11px; color: var(--muted);
+    background: rgba(13,15,21,.82); border: 1px solid var(--line);
+    border-radius: 8px; padding: 5px 9px; pointer-events: none;
+  }
+
+  #status {
+    padding: 8px 14px; font-size: 12.5px; color: var(--muted);
+    background: #0d0f15; border-top: 1px solid var(--line);
+  }
+
+  #panel {
+    max-height: 42vh; overflow-y: auto; background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .h-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 11px 14px; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .h-row:active { background: #202532; }
+  .badge {
+    flex: 0 0 30px; height: 30px; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #000;
+  }
+  .b1 { background: var(--b1); color: #fff; }
+  .b2 { background: var(--b2); }
+  .b3 { background: var(--b3); }
+  .bn { background: var(--bn); color: #fff; }
+  .h-dist { font-weight: 700; font-size: 15px; }
+  .h-bearing { color: var(--muted); font-weight: 600; font-size: 12px; margin-left: 6px; }
+  .h-meta { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .empty { padding: 22px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="mark">🚒</span>
+    <h1>HYDRANT MAPS</h1>
+    <span class="tag" id="verTag">NEXT</span>
+  </header>
+
+  <div id="search">
+    <input id="latlng" inputmode="decimal" placeholder="lat, lng  —  e.g. 42.3521, -71.0552">
+    <button class="act ghost" id="goBtn">Go</button>
+    <button class="act" id="locBtn">📍</button>
+  </div>
+
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="basemapState">basemap: starting…</div>
+  </div>
+
+  <div id="status">Tap 📍 or enter coordinates.</div>
+  <div id="panel"><div class="empty">No search yet.</div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/protomaps-themes-base@4.5.0/dist/protomaps-themes-base.js"></script>
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+//  Hydrant Maps — NEXT
+//
+//  Parallel rebuild on MapLibre GL + Protomaps PMTiles, replacing Google Maps.
+//  The point is a basemap that can live ON the phone: PMTiles is a single
+//  archive read by HTTP range request, so the same code path works against a
+//  remote URL today and a locally stored file once we ship an extract.
+//
+//  Nothing here touches the live app. It shares the data bundles one directory
+//  up but uses its own IndexedDB so a bug in here cannot corrupt the real app's
+//  cache.
+//
+//  STATUS: scaffold. Basemap + hydrant search + ranked panel.
+//  NOT YET: alarm boxes, districts, running cards, buildings, offline extract,
+//  service worker, address geocoding.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BUILD = 'next-0.1';
+
+// BLOCKED: build.protomaps.com serves range requests (206) but sends NO
+// Access-Control-Allow-Origin, so a browser cannot read it — curl works,
+// fetch() does not. Their daily planet builds are download-only by design.
+// The basemap therefore stays blank until we host our own extract somewhere
+// CORS-enabled (Cloudflare R2). Same code path, different URL.
+// Fonts and sprites on protomaps.github.io DO send ACAO:* and work fine.
+const PM_URL = 'https://build.protomaps.com/20260811.pmtiles';
+
+const HYDRANT_BUNDLE_URL = '../boston_hydrants.json.gz';
+const HYDRANT_BUNDLE_VER = 4;
+const RADIUS_FEET = 500;
+
+const BOSTON = { lng: -71.0589, lat: 42.3601 };
+
+let map = null, mapLoaded = false;
+let _allHydrants = null;
+let hydrantsData = [];
+
+// ── tiny DOM helpers ─────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const setStatus = m => { $('status').textContent = m; };
+const setBasemapState = m => { $('basemapState').textContent = 'basemap: ' + m; };
+
+// ── geo helpers (identical math to the live app) ─────────────────────────────
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 20902231; // Earth radius in feet
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+    Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+function getBearing(lat1, lon1, lat2, lon2) {
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const y = Math.sin(dLon) * Math.cos(lat2*Math.PI/180);
+  const x = Math.cos(lat1*Math.PI/180)*Math.sin(lat2*Math.PI/180) -
+            Math.sin(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.cos(dLon);
+  const brng = (Math.atan2(y, x) * 180/Math.PI + 360) % 360;
+  return ['N','NE','E','SE','S','SW','W','NW'][Math.round(brng/45) % 8];
+}
+
+// ── IndexedDB (own database — isolated from the live app) ────────────────────
+const IDB_NAME = 'hydrantmaps-next', IDB_STORE = 'bundles';
+let _idb = null;
+function idbOpen() {
+  if (_idb) return _idb;
+  _idb = new Promise((res, rej) => {
+    const q = indexedDB.open(IDB_NAME, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore(IDB_STORE);
+    q.onsuccess = () => res(q.result);
+    q.onerror   = () => rej(q.error);
+  });
+  return _idb;
+}
+async function idbGet(key) {
+  try {
+    const db = await idbOpen();
+    return await new Promise((res, rej) => {
+      const q = db.transaction(IDB_STORE).objectStore(IDB_STORE).get(key);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    });
+  } catch(e) { return null; }
+}
+async function idbPut(key, val) {
+  try {
+    const db = await idbOpen();
+    await new Promise((res, rej) => {
+      const t = db.transaction(IDB_STORE, 'readwrite');
+      t.objectStore(IDB_STORE).put(val, key);
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+  } catch(e) { /* quota or private mode — fall back to network each time */ }
+}
+
+// ── hydrant bundle ───────────────────────────────────────────────────────────
+async function ensureHydrants() {
+  if (_allHydrants) return true;
+  const key = `hydrants_v${HYDRANT_BUNDLE_VER}`;
+  const cached = await idbGet(key);
+  if (Array.isArray(cached) && cached.length > 1000) {
+    _allHydrants = cached;
+    return true;
+  }
+  try {
+    setStatus('Downloading hydrant database…');
+    const r = await fetch(HYDRANT_BUNDLE_URL);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const stream = r.body.pipeThrough(new DecompressionStream('gzip'));
+    _allHydrants = await new Response(stream).json();
+    idbPut(key, _allHydrants);
+    return true;
+  } catch(e) {
+    console.warn('hydrant bundle failed', e);
+    return false;
+  }
+}
+
+function hydrantsNear(lat, lng) {
+  const dLat = RADIUS_FEET / 364000;
+  const dLng = dLat / Math.cos(lat * Math.PI / 180);
+  const out = [];
+  for (const h of _allHydrants) {
+    if (h.y < lat - dLat || h.y > lat + dLat) continue;
+    if (h.x < lng - dLng || h.x > lng + dLng) continue;
+    const dist = haversine(lat, lng, h.y, h.x);
+    if (dist > RADIUS_FEET) continue;
+    out.push({ id: h.i || '—', model: h.m || '', svcArea: h.s || '',
+               lat: h.y, lng: h.x, dist, dir: getBearing(lat, lng, h.y, h.x) });
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
+// ── basemap ──────────────────────────────────────────────────────────────────
+function buildMap() {
+  const protocol = new pmtiles.Protocol();
+  maplibregl.addProtocol('pmtiles', protocol.tile);
+
+  map = new maplibregl.Map({
+    container: 'map',
+    center: [BOSTON.lng, BOSTON.lat],
+    zoom: 12,
+    attributionControl: { compact: true },
+    style: {
+      version: 8,
+      glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
+      sprite: 'https://protomaps.github.io/basemaps-assets/sprites/v4/dark',
+      sources: {
+        protomaps: {
+          type: 'vector',
+          url: 'pmtiles://' + PM_URL,
+          attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
+        },
+      },
+      // layers() wants a theme OBJECT from namedTheme(), not the string 'dark'.
+      // Passing the string silently yields 52 layers with undefined colours.
+      layers: protomaps_themes_base.layers(
+        'protomaps', protomaps_themes_base.namedTheme('dark'), 'en'),
+    },
+  });
+
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+  map.on('error', e => {
+    console.warn('maplibre:', e && e.error);
+    setBasemapState('error — see console');
+  });
+
+  map.on('load', () => {
+    mapLoaded = true;
+    setBasemapState('Protomaps (remote)');
+
+    map.addSource('incident', { type: 'geojson', data: emptyFC() });
+    map.addSource('hydrants', { type: 'geojson', data: emptyFC() });
+
+    map.addLayer({
+      id: 'hydrant-dot', type: 'circle', source: 'hydrants',
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 5, 17, 13, 20, 18],
+        'circle-color': ['get', 'color'],
+        'circle-stroke-width': 2,
+        'circle-stroke-color': ['get', 'tcolor'],
+      },
+    });
+    map.addLayer({
+      id: 'hydrant-rank', type: 'symbol', source: 'hydrants',
+      minzoom: 15,
+      layout: {
+        'text-field': ['get', 'rank'],
+        // basemaps-assets ships Regular/Medium/Italic — "Noto Sans Bold" 404s
+        // and the labels vanish with no error.
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 12,
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': ['get', 'tcolor'] },
+    });
+    map.addLayer({
+      id: 'incident-dot', type: 'circle', source: 'incident',
+      paint: {
+        'circle-radius': 11,
+        'circle-color': '#c8102e',
+        'circle-stroke-width': 3,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+
+    map.on('click', 'hydrant-dot', e => {
+      const p = e.features[0].properties;
+      new maplibregl.Popup({ closeButton: false, offset: 12 })
+        .setLngLat(e.lngLat)
+        .setHTML(`<div style="font:600 13px -apple-system,sans-serif;color:#111">
+                    Hydrant #${p.rank}<br>
+                    <span style="font-weight:400;color:#555">${p.dist} ft ${p.dir} · ${p.id}</span>
+                  </div>`)
+        .addTo(map);
+    });
+    map.on('mouseenter', 'hydrant-dot', () => map.getCanvas().style.cursor = 'pointer');
+    map.on('mouseleave', 'hydrant-dot', () => map.getCanvas().style.cursor = '');
+  });
+}
+
+const emptyFC = () => ({ type: 'FeatureCollection', features: [] });
+const pt = (lng, lat, props) => ({
+  type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: props,
+});
+
+// ── search ───────────────────────────────────────────────────────────────────
+const COLORS  = ['#ff3b30', '#ff9f0a', '#ffd60a', '#0a84ff'];
+const TCOLORS = ['#ffffff', '#000000', '#000000', '#ffffff'];
+const BADGES  = ['b1', 'b2', 'b3', 'bn'];
+
+async function showHydrants(lat, lng) {
+  if (!await ensureHydrants()) {
+    setStatus('⚠️  Hydrant database unavailable.');
+    return;
+  }
+  const list = hydrantsNear(lat, lng);
+  hydrantsData = list;
+
+  if (mapLoaded) {
+    map.getSource('incident').setData({
+      type: 'FeatureCollection', features: [pt(lng, lat, {})],
+    });
+    map.getSource('hydrants').setData({
+      type: 'FeatureCollection',
+      features: list.map((h, i) => pt(h.lng, h.lat, {
+        rank: String(i + 1),
+        color: COLORS[Math.min(i, 3)],
+        tcolor: TCOLORS[Math.min(i, 3)],
+        dist: Math.round(h.dist),
+        dir: h.dir,
+        id: h.id,
+      })),
+    });
+    map.easeTo({ center: [lng, lat], zoom: 17, duration: 600 });
+  }
+
+  $('panel').innerHTML = list.length ? list.map((h, i) => `
+    <div class="h-row" data-i="${i}">
+      <div class="badge ${BADGES[Math.min(i, 3)]}">${i + 1}</div>
+      <div>
+        <div class="h-dist">${Math.round(h.dist)} ft<span class="h-bearing">${h.dir}</span></div>
+        <div class="h-meta">${[h.id, h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>
+      </div>
+    </div>`).join('')
+    : `<div class="empty">No hydrants within ${RADIUS_FEET} ft.</div>`;
+
+  setStatus(list.length
+    ? `Nearest: ${Math.round(list[0].dist)} ft ${list[0].dir} · ${list.length} within ${RADIUS_FEET} ft`
+    : `No hydrants within ${RADIUS_FEET} ft`);
+}
+
+// ── wiring ───────────────────────────────────────────────────────────────────
+function parseLatLng(s) {
+  const m = String(s).trim().match(/^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+}
+
+$('goBtn').addEventListener('click', () => {
+  const ll = parseLatLng($('latlng').value);
+  if (!ll) { setStatus('Enter coordinates as  lat, lng'); return; }
+  showHydrants(ll[0], ll[1]);
+});
+$('latlng').addEventListener('keydown', e => { if (e.key === 'Enter') $('goBtn').click(); });
+
+$('locBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) { setStatus('Geolocation not available'); return; }
+  setStatus('Getting your location…');
+  navigator.geolocation.getCurrentPosition(
+    p => showHydrants(p.coords.latitude, p.coords.longitude),
+    () => setStatus('Location denied — check phone settings'),
+    { enableHighAccuracy: true, timeout: 12000 },
+  );
+});
+
+$('panel').addEventListener('click', e => {
+  const row = e.target.closest('.h-row');
+  if (!row || !mapLoaded) return;
+  const h = hydrantsData[Number(row.dataset.i)];
+  if (h) map.easeTo({ center: [h.lng, h.lat], zoom: 19, duration: 500 });
+});
+
+$('verTag').textContent = BUILD;
+buildMap();
+ensureHydrants().then(ok => { if (ok) setStatus('Ready. Tap 📍 or enter coordinates.'); });
+</script>
+</body>
+</html>
