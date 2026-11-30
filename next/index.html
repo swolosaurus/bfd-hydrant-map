@@ -200,6 +200,7 @@ let hydrantsData = [];
 let lastLat = null, lastLng = null;
 let basemapMode = 'remote';                   // 'remote' | 'local'
 let pmProtocol = null;
+let persistGranted = false;
 
 // ── tiny DOM helpers ─────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
@@ -382,14 +383,23 @@ async function downloadBasemap() {
     // Without this the browser may evict the archive under storage pressure,
     // and it would do it silently — the worst possible failure for something
     // you only find out about on a street with no bars.
+    // Chrome decides this on engagement heuristics and says no to a page it
+    // has only just met; an installed PWA/TWA is granted it outright.
     if (navigator.storage && navigator.storage.persist) {
-      try { await navigator.storage.persist(); } catch(e) {}
+      try { persistGranted = await navigator.storage.persist(); } catch(e) {}
     }
 
     say('Downloading map…  0%');
     const r = await fetch(PM_REMOTE, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const total = Number(r.headers.get('content-length')) || PM_BYTES;
+
+    // Progress is measured against PM_BYTES, not content-length. GitHub Pages
+    // gzips the archive on a plain GET, so content-length is the COMPRESSED
+    // length (39,619,314) while the reader hands back decoded bytes
+    // (39,610,855) — a difference that reads exactly like a truncated
+    // download. Range requests are served identity, which is why streaming
+    // never saw this. Re-cutting the extract means updating PM_BYTES.
+    const total = PM_BYTES;
 
     const reader = r.body.getReader();
     const chunks = [];
@@ -399,11 +409,11 @@ async function downloadBasemap() {
       if (done) break;
       chunks.push(value);
       got += value.length;
-      const pct = Math.floor(got / total * 100);
+      const pct = Math.min(100, Math.floor(got / total * 100));
       $('dlfill').style.width = pct + '%';
       if (pct !== shown) { shown = pct; say(`Downloading map…  ${pct}%  (${mb(got)})`); }
     }
-    if (got !== total) throw new Error(`short read: ${got} of ${total}`);
+    if (got !== PM_BYTES) throw new Error(`short read: ${got} of ${PM_BYTES}`);
 
     say('Saving…');
     const blob = new Blob(chunks, { type: 'application/octet-stream' });
@@ -415,7 +425,9 @@ async function downloadBasemap() {
 
     useLocalBasemap(stored);
     paintStorageBar();
-    setStatus('Map stored on device. Airplane mode is fine now.');
+    setStatus(persistGranted
+      ? 'Map stored on device. Airplane mode is fine now.'
+      : 'Map stored on device. Install the app to stop the phone clearing it.');
     rebuildMap();
   } catch(e) {
     console.warn('basemap download failed', e);

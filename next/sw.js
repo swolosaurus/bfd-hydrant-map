@@ -9,7 +9,10 @@
 // a stored response without reading the whole 38 MB into memory first. Letting
 // it fall through to the network also means the download button's progress
 // numbers are real.
-const CACHE = 'hm-next-v1';
+// Bump this whenever a file in vendor/, fonts/ or sprites/ changes. The page
+// itself does NOT need a bump: navigations are network-first below, so a new
+// index.html lands as soon as there is a signal.
+const CACHE = 'hm-next-v2';
 
 const FONT_RANGES = ['0-255', '256-511', '8192-8447'];
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
@@ -67,6 +70,24 @@ self.addEventListener('fetch', e => {
   if (url.pathname.endsWith('.pmtiles') || req.headers.has('range')) return;
 
   e.respondWith((async () => {
+    // The page is network-first: cache-first on a document means the app
+    // freezes at whatever shipped first and no amount of reloading fixes it.
+    // Offline, the cached shell is still there one line down.
+    if (req.mode === 'navigate') {
+      try {
+        const fresh = await fetch(req);
+        if (fresh.ok && fresh.type === 'basic') {
+          const c = await caches.open(CACHE);
+          c.put(req, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      } catch (err) {
+        return (await caches.match('./index.html', { ignoreVary: true }))
+            || (await caches.match('./', { ignoreVary: true }))
+            || Promise.reject(err);
+      }
+    }
+
     const hit = await caches.match(req, { ignoreVary: true });
     if (hit) return hit;
     try {
@@ -79,12 +100,8 @@ self.addEventListener('fetch', e => {
       }
       return res;
     } catch (err) {
-      // Offline and not in the cache. A navigation still gets the app shell,
-      // so the page comes up and can say what is missing.
-      if (req.mode === 'navigate') {
-        const shell = await caches.match('./index.html', { ignoreVary: true });
-        if (shell) return shell;
-      }
+      // Offline and never cached. Let it fail: the page's own handlers say
+      // what is missing better than a stand-in response would.
       throw err;
     }
   })());
