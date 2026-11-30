@@ -275,10 +275,15 @@ function buildMap() {
           attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
         },
       },
-      // layers() wants a theme OBJECT from namedTheme(), not the string 'dark'.
-      // Passing the string silently yields 52 layers with undefined colours.
-      layers: protomaps_themes_base.layers(
-        'protomaps', protomaps_themes_base.namedTheme('dark'), 'en'),
+      // Two traps here, both silent:
+      //   1. The theme must be an OBJECT from namedTheme(). Passing the
+      //      string 'dark' yields 52 layers with undefined colours.
+      //   2. layers(src, theme, lang) returns the NO-LABELS variant — 57
+      //      layers, zero symbol layers, so you get streets with no names
+      //      and no error. layersWithCustomTheme(src, theme, lang, script)
+      //      returns 68, including the 11 label layers.
+      layers: protomaps_themes_base.layersWithCustomTheme(
+        'protomaps', protomaps_themes_base.namedTheme('dark'), 'en', 'latin'),
     },
   });
 
@@ -290,7 +295,7 @@ function buildMap() {
 
   map.on('load', () => {
     mapLoaded = true;
-    setBasemapState('Protomaps (remote)');
+    setBasemapState('Protomaps · Boston extract');
 
     map.addSource('incident', { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants', { type: 'geojson', data: emptyFC() });
