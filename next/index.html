@@ -23,6 +23,10 @@
     --b1:#ff3b30; --b2:#ff9f0a; --b3:#ffd60a; --bn:#0a84ff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* An author `display` rule beats the UA stylesheet's [hidden] { display:none },
+     so #chips and #cardWrap — both flex — ignored the attribute entirely and
+     the card sheet covered the map from first paint. */
+  [hidden] { display: none !important; }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
     background: var(--bg); color: var(--text);
@@ -107,6 +111,82 @@
   .h-bearing { color: var(--muted); font-weight: 600; font-size: 12px; margin-left: 6px; }
   .h-meta { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
   .empty { padding: 22px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+
+  /* Dispatch chips — box, district, cross streets. */
+  #chips {
+    display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+    padding: 9px 12px; background: #0d0f15; border-bottom: 1px solid var(--line);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  #chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; font-size: 12px; font-weight: 800; letter-spacing: .04em;
+    border-radius: 7px; padding: 5px 9px; border: 1px solid var(--line);
+    background: #171b24; color: var(--text); font-family: inherit;
+  }
+  .chip.box { background: var(--red); border-color: var(--red); color: #fff; }
+  /* A substituted card is never allowed to look like the box's own card. */
+  .chip.box.sub    { background: #7a1020; border-color: #a2384a; }
+  .chip.box.nocard { background: transparent; border-color: var(--red); color: #ff8294; }
+  .chip.dist { background: #1b2340; border-color: #2d3a66; color: #aab7ff; }
+  .chip.loc  { font-weight: 600; letter-spacing: 0; color: var(--muted);
+               background: transparent; border-color: transparent; padding-left: 2px;
+               white-space: nowrap; }
+
+  #layerbar {
+    position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; gap: 6px;
+  }
+  .lyr {
+    font: 700 11px/1 inherit; letter-spacing: .05em; color: var(--muted);
+    background: rgba(13,15,21,.86); border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 9px;
+  }
+  .lyr.on { color: #fff; border-color: #47506b; background: rgba(40,46,62,.94); }
+
+  /* Running card sheet */
+  #cardWrap {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end;
+    background: rgba(0,0,0,.55);
+  }
+  #cardSheet {
+    width: 100%; max-height: 86vh; display: flex; flex-direction: column;
+    background: var(--panel); border-top: 2px solid var(--red);
+    border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  #cardHead {
+    display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  #cardHead > div:first-child { flex: 1; min-width: 0; }
+  #cardTitle { font-size: 17px; font-weight: 800; letter-spacing: .05em; }
+  #cardSub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  #cardBody { overflow-y: auto; padding: 4px 0 16px; }
+  .alarm {
+    display: flex; gap: 10px;
+    padding: 9px 16px; border-bottom: 1px solid var(--line);
+  }
+  .alarm-tag {
+    flex: 0 0 48px; align-self: flex-start;
+    font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #fff;
+    background: #2a3040; border-radius: 6px; padding: 4px 0; text-align: center;
+  }
+  .alarm-rows { flex: 1; min-width: 0; }
+  .due { font-size: 13.5px; line-height: 1.5; display: flex; gap: 7px; }
+  .due b {
+    flex: 0 0 30px; font-size: 10px; font-weight: 800; letter-spacing: .06em;
+    color: var(--muted); padding-top: 3px;
+  }
+  .due > div { min-width: 0; word-break: break-word; }
+  .due.eng span { color: #ff6b5e; }
+  .due.lad span { color: #ffc24d; }
+  .due.spc span { color: #5ac8fa; }
+  .due.chf span { color: #c7a6ff; }
+  .due i { color: #4e5666; font-style: normal; }
+  .card-sec {
+    padding: 13px 16px 4px; font-size: 10.5px; font-weight: 800;
+    letter-spacing: .12em; color: var(--muted);
+  }
+  .card-note { padding: 16px; font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -130,13 +210,36 @@
   </div>
   <div id="dlbar"><div id="dlfill"></div></div>
 
+  <div id="chips" hidden>
+    <button class="chip box" id="chipBox">BOX —</button>
+    <span class="chip dist" id="chipDist">D—</span>
+    <span class="chip loc" id="chipLoc"></span>
+  </div>
+
   <div id="mapwrap">
     <div id="map"></div>
+    <div id="layerbar">
+      <button class="lyr on" data-layer="boxes">Boxes</button>
+      <button class="lyr"    data-layer="districts">Districts</button>
+    </div>
     <div id="basemapState">basemap: starting…</div>
   </div>
 
   <div id="status">Tap 📍 or enter coordinates.</div>
   <div id="panel"><div class="empty">No search yet.</div></div>
+</div>
+
+<div id="cardWrap" hidden>
+  <div id="cardSheet">
+    <div id="cardHead">
+      <div>
+        <div id="cardTitle">BOX —</div>
+        <div id="cardSub"></div>
+      </div>
+      <button class="act sm ghost" id="cardClose">Close</button>
+    </div>
+    <div id="cardBody"></div>
+  </div>
 </div>
 
 <script src="./vendor/maplibre-gl.js"></script>
@@ -156,11 +259,14 @@
 //  directory up but uses its own IndexedDB and its own service worker scope,
 //  so a bug in here cannot corrupt the real app's cache.
 //
-//  STATUS: basemap (streaming + on device) · hydrant search · ranked panel.
-//  NOT YET: alarm boxes, districts, running cards, buildings, geocoding.
+//  STATUS: basemap (streaming + on device) · hydrant search · ranked panel ·
+//          alarm boxes · districts · running cards.
+//  NOT YET: address geocoding — the last thing here that would need a signal.
+//  Buildings need no port: the Protomaps basemap already draws them, which
+//  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.2';
+const BUILD = 'next-0.3';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -187,9 +293,26 @@ const PM_BYTES     = 39610855;
 const PM_LOCAL_KEY = 'boston-local';          // protocol key for the stored copy
 const PM_IDB_KEY   = 'basemap_v1';            // bump to invalidate a stored copy
 
-const HYDRANT_BUNDLE_URL = '../boston_hydrants.json.gz';
-const HYDRANT_BUNDLE_VER = 4;
+// Data bundles, all shared with the live app one directory up. Bump `ver` to
+// force a re-download when a dataset is regenerated — the version is part of
+// the IndexedDB key, so an old copy is simply never read again.
+const B = {
+  hydrants:  { url: '../boston_hydrants.json.gz',  ver: 4,
+               ok: d => Array.isArray(d) && d.length > 1000 },
+  boxes:     { url: '../boston_boxes.json.gz',     ver: 1,
+               ok: d => Array.isArray(d) && d.length > 100 },
+  districts: { url: '../boston_districts.json.gz', ver: 2,
+               ok: d => Array.isArray(d) && d.length > 0 },
+  cards:     { url: '../running_cards.json.gz',    ver: 7,
+               ok: d => d && typeof d === 'object' && Object.keys(d).length > 100 },
+};
+
 const RADIUS_FEET = 500;
+
+// A box with no card of its own borrows the nearest box that has one, but
+// only within this radius. Without the cap the harbour-island boxes borrow a
+// mainland card whose companies could never reach them.
+const CARD_SUBSTITUTE_MAX_FT = 1500;
 
 const BOSTON = { lng: -71.0589, lat: 42.3601 };
 const FORCE_REMOTE = /[?&]remote=1/.test(location.search);  // for testing
@@ -266,28 +389,45 @@ async function idbDel(key) {
   });
 }
 
-// ── hydrant bundle ───────────────────────────────────────────────────────────
-async function ensureHydrants() {
-  if (_allHydrants) return true;
-  const key = `hydrants_v${HYDRANT_BUNDLE_VER}`;
-  const cached = await idbGet(key).catch(() => null);
-  if (Array.isArray(cached) && cached.length > 1000) {
-    _allHydrants = cached;
-    return true;
-  }
-  try {
-    setStatus('Downloading hydrant database…');
-    const r = await fetch(HYDRANT_BUNDLE_URL);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const stream = r.body.pipeThrough(new DecompressionStream('gzip'));
-    _allHydrants = await new Response(stream).json();
-    idbPut(key, _allHydrants).catch(() => {});   // quota / private mode
-    return true;
-  } catch(e) {
-    console.warn('hydrant bundle failed', e);
-    return false;
-  }
+// ── data bundles ─────────────────────────────────────────────────────────────
+//
+// One loader for all four. Each is gunzipped in the browser, shape-checked and
+// then kept in IndexedDB, so after the first visit they cost nothing and work
+// with no signal. A bundle that fails returns null and the feature that needs
+// it quietly does without — a missing running card must never take the
+// hydrants down with it.
+const _bundle = {};      // name -> parsed data
+const _bundleLoad = {};  // name -> in-flight promise
+
+async function ensureBundle(name) {
+  if (_bundle[name]) return _bundle[name];
+  if (_bundleLoad[name]) return _bundleLoad[name];
+
+  const spec = B[name];
+  _bundleLoad[name] = (async () => {
+    const key = `${name}_v${spec.ver}`;
+    const cached = await idbGet(key).catch(() => null);
+    if (cached && spec.ok(cached)) { _bundle[name] = cached; return cached; }
+    try {
+      const r = await fetch(spec.url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const stream = r.body.pipeThrough(new DecompressionStream('gzip'));
+      const data = await new Response(stream).json();
+      if (!spec.ok(data)) throw new Error('bundle failed its shape check');
+      _bundle[name] = data;
+      idbPut(key, data).catch(() => {});   // quota / private mode
+      return data;
+    } catch(e) {
+      console.warn(name + ' bundle failed', e);
+      return null;
+    } finally {
+      _bundleLoad[name] = null;
+    }
+  })();
+  return _bundleLoad[name];
 }
+
+const ensureHydrants = async () => !!(_allHydrants = await ensureBundle('hydrants'));
 
 function hydrantsNear(lat, lng) {
   const dLat = RADIUS_FEET / 364000;
@@ -302,6 +442,186 @@ function hydrantsNear(lat, lng) {
                lat: h.y, lng: h.x, dist, dir: getBearing(lat, lng, h.y, h.x) });
   }
   return out.sort((a, b) => a.dist - b.dist);
+}
+
+// ── alarm boxes, districts, running cards ────────────────────────────────────
+
+// Nearest BFD alarm box to a point. Returns the whole record, not just the
+// number: the cross streets and the district are printed on the box itself
+// and are what dispatch reads out.
+function nearestBox(lat, lng) {
+  const boxes = _bundle.boxes;
+  if (!boxes) return null;
+  let best = null, bestD = Infinity;
+  for (const b of boxes) {
+    const d = haversine(lat, lng, b.y, b.x);
+    if (d < bestD) { bestD = d; best = b; }
+  }
+  return best ? Object.assign({ dist: bestD }, best) : null;
+}
+
+// Ray casting over [lng, lat] rings.
+function pointInRing(lat, lng, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    const hit = ((yi > lat) !== (yj > lat)) &&
+      (lng < (xj - xi) * (lat - yi) / (yj - yi || 1e-12) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+// The BFD district containing a point, or null. `b` is a precomputed bounding
+// box — the cheap rejection that keeps this from walking 10 polygons of a
+// thousand-odd points each on every search. An odd number of ring hits means
+// inside, which handles holes without special-casing them.
+function findDistrict(lat, lng) {
+  const districts = _bundle.districts;
+  if (!districts) return null;
+  for (const d of districts) {
+    const [minLat, minLng, maxLat, maxLng] = d.b;
+    if (lat < minLat || lat > maxLat || lng < minLng || lng > maxLng) continue;
+    let hits = 0;
+    for (const ring of d.r) if (pointInRing(lat, lng, ring)) hits++;
+    if (hits % 2 === 1) return d.d;
+  }
+  return null;
+}
+
+// Nearest box we actually hold a card for, skipping the card-less box we are
+// standing in for. Ranked by distance from the INCIDENT — that is the card you
+// want — but only boxes within CARD_SUBSTITUTE_MAX_FT of the dispatch box are
+// eligible, so the response stays plausibly the same.
+function nearestCardBox(exclude) {
+  const boxes = _bundle.boxes, cards = _bundle.cards;
+  if (!boxes || !cards) return null;
+  const skip = String(exclude);
+  const self = boxes.find(b => String(b.n) === skip);
+  const oLat = lastLat != null ? lastLat : (self ? self.y : null);
+  const oLng = lastLng != null ? lastLng : (self ? self.x : null);
+  if (oLat == null || oLng == null) return null;
+
+  let best = null, bestD = Infinity;
+  for (const b of boxes) {
+    const n = String(b.n);
+    if (n === skip || !cards[n]) continue;
+    if (self && haversine(self.y, self.x, b.y, b.x) > CARD_SUBSTITUTE_MAX_FT) continue;
+    const d = haversine(oLat, oLng, b.y, b.x);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  return best;
+}
+
+// ── running card sheet ───────────────────────────────────────────────────────
+//
+// Rendered from running_cards.json.gz — 1,989 cards in 170 KB — rather than
+// from the scanned PNGs the live app shows. The images are 84 MB all told,
+// which is not something you can put on a phone for offline use; the JSON is,
+// and it reflows to a phone screen instead of needing a pinch-zoom.
+
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+const ALARM_ORDER = ['1ST','SS','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH','10TH'];
+
+function dueRow(label, arr, cls) {
+  if (!arr || !arr.length) return '';
+  return `<div class="due ${cls}"><b>${label}</b><div>` +
+         arr.map(x => `<span>${esc(x)}</span>`).join(' ') + '</div></div>';
+}
+
+function alarmBlocks(rows, keys) {
+  const seen = new Set();
+  const ordered = [];
+  for (const tag of ALARM_ORDER) {
+    const r = rows.find(x => (x.alarm || '').toUpperCase() === tag);
+    if (r) { ordered.push(r); seen.add(r); }
+  }
+  for (const r of rows) if (!seen.has(r)) ordered.push(r);   // anything unexpected still shows
+
+  return ordered.map(r => {
+    const body = keys.map(([label, key, cls]) => dueRow(label, r[key], cls)).join('');
+    if (!body) return '';
+    return `<div class="alarm"><div class="alarm-tag">${esc(r.alarm || '?')}</div>` +
+           `<div class="alarm-rows">${body}</div></div>`;
+  }).join('');
+}
+
+// `substituteFor` is the box we were actually dispatched to when it has no
+// card of its own. It goes in the title so a borrowed card can never be
+// mistaken for that box's own.
+function openCard(box, substituteFor) {
+  const cards = _bundle.cards;
+  const card = cards && cards[String(box)];
+  $('cardTitle').textContent = substituteFor
+    ? `BOX ${substituteFor} → ${box}` : 'BOX ' + box;
+  const sub = card
+    ? [card.location, card.district != null ? 'District ' + card.district : '',
+       card.division != null ? 'Division ' + card.division : ''].filter(Boolean).join('  ·  ')
+    : '';
+  $('cardSub').textContent = substituteFor
+    ? `Box ${substituteFor} has no card — showing box ${box}.` + (sub ? '  ' + sub : '')
+    : sub;
+
+  if (!card) {
+    $('cardBody').innerHTML =
+      `<div class="card-note">No running card on file for box ${esc(box)}.</div>`;
+  } else {
+    let html = '';
+    if (Array.isArray(card.respond_to_fire) && card.respond_to_fire.length) {
+      html += '<div class="card-sec">RESPOND TO FIRE</div>' +
+        alarmBlocks(card.respond_to_fire, [
+          ['ENG', 'engine',  'eng'], ['LAD', 'ladder',  'lad'],
+          ['SPC', 'special', 'spc'], ['CHF', 'chief',   'chf'],
+        ]);
+    }
+    if (Array.isArray(card.covering_assignments) && card.covering_assignments.length) {
+      html += '<div class="card-sec">COVERING ASSIGNMENTS</div>' +
+        alarmBlocks(card.covering_assignments, [
+          ['ENG', 'engine', 'eng'], ['LAD', 'ladder', 'lad'],
+        ]);
+    }
+    $('cardBody').innerHTML = html || `<div class="card-note">Card on file is empty.</div>`;
+  }
+  $('cardBody').scrollTop = 0;
+  $('cardWrap').hidden = false;
+}
+
+const closeCard = () => { $('cardWrap').hidden = true; };
+
+// ── dispatch chips ───────────────────────────────────────────────────────────
+let currentBox = null;     // the box the incident is actually in
+let currentCardBox = null; // the box whose card we can show — may be a stand-in
+let currentBoxRec = null;  // its full record, so the map can frame it
+
+function paintChips(lat, lng) {
+  const box = nearestBox(lat, lng);
+  const chips = $('chips');
+  currentBoxRec = box;
+  if (!box) { chips.hidden = true; currentBox = currentCardBox = null; return; }
+
+  currentBox = String(box.n);
+  const cards = _bundle.cards;
+  const have = !!(cards && cards[currentBox]);
+  const sub  = have ? null : nearestCardBox(currentBox);
+  currentCardBox = have ? currentBox : sub;
+
+  const chip = $('chipBox');
+  chip.className = 'chip box' + (have ? '' : (sub ? ' sub' : ' nocard'));
+  chip.textContent = have ? `BOX ${currentBox}`
+                   : sub  ? `BOX ${currentBox}→${sub}`
+                          : `BOX ${currentBox}`;
+  chip.disabled = !currentCardBox;
+
+  // The polygon lookup is authoritative; the district printed on the box is
+  // the fallback for a point that lands outside every district ring (the
+  // harbour islands and a few shoreline slivers).
+  const dist = findDistrict(lat, lng) ?? (box.d ? Number(box.d) : null);
+  $('chipDist').textContent = dist != null ? 'D' + dist : 'D—';
+  $('chipDist').hidden = dist == null;
+  $('chipLoc').textContent = box.l || '';
+  chips.hidden = false;
 }
 
 // ── offline basemap ──────────────────────────────────────────────────────────
@@ -518,8 +838,50 @@ function buildMap() {
     setBasemapState(basemapMode === 'local'
       ? 'Protomaps · on device' : 'Protomaps · streaming');
 
-    map.addSource('incident', { type: 'geojson', data: emptyFC() });
-    map.addSource('hydrants', { type: 'geojson', data: emptyFC() });
+    map.addSource('districts', { type: 'geojson', data: emptyFC() });
+    map.addSource('boxes',     { type: 'geojson', data: emptyFC() });
+    map.addSource('incident',  { type: 'geojson', data: emptyFC() });
+    map.addSource('hydrants',  { type: 'geojson', data: emptyFC() });
+
+    // Order matters and is set here, once: district outlines sit under
+    // everything, then alarm boxes, then hydrants, then the incident.
+    map.addLayer({
+      id: 'district-fill', type: 'fill', source: 'districts',
+      layout: { visibility: 'none' },
+      paint: { 'fill-color': '#5b6be0', 'fill-opacity': 0.06 },
+    });
+    map.addLayer({
+      id: 'district-line', type: 'line', source: 'districts',
+      layout: { visibility: 'none', 'line-join': 'round' },
+      paint: { 'line-color': '#7b88f0', 'line-width': 1.6, 'line-opacity': 0.85 },
+    });
+
+    map.addLayer({
+      id: 'box-dot', type: 'circle', source: 'boxes',
+      minzoom: 13,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 2.5, 16, 5, 20, 8],
+        'circle-color': '#e8eaed',
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#11131a',
+      },
+    });
+    map.addLayer({
+      id: 'box-num', type: 'symbol', source: 'boxes',
+      minzoom: 16,
+      layout: {
+        'text-field': ['get', 'n'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 10.5,
+        'text-offset': [0, 1.1],
+        'text-anchor': 'top',
+      },
+      paint: {
+        'text-color': '#e8eaed',
+        'text-halo-color': '#11131a',
+        'text-halo-width': 1.4,
+      },
+    });
 
     map.addLayer({
       id: 'hydrant-dot', type: 'circle', source: 'hydrants',
@@ -564,11 +926,61 @@ function buildMap() {
                   </div>`)
         .addTo(map);
     });
-    map.on('mouseenter', 'hydrant-dot', () => map.getCanvas().style.cursor = 'pointer');
-    map.on('mouseleave', 'hydrant-dot', () => map.getCanvas().style.cursor = '');
+    map.on('click', 'box-dot', e => {
+      const n = e.features[0].properties.n;
+      if (_bundle.cards && _bundle.cards[String(n)]) { openCard(n); return; }
+      const alt = nearestCardBox(n);
+      if (alt) openCard(alt, n); else openCard(n);
+    });
 
+    for (const id of ['hydrant-dot', 'box-dot']) {
+      map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
+      map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
+    }
+
+    applyLayerState();
+    paintOverlays();
     if (lastLat != null) paintHydrantsOnMap(false);
   });
+}
+
+// ── overlays: boxes and district outlines ────────────────────────────────────
+//
+// Filled in whenever the bundles land and again after a map rebuild, since a
+// rebuild throws the sources away with the old map.
+const layerState = { boxes: true, districts: false };
+
+function applyLayerState() {
+  if (!mapLoaded) return;
+  const vis = on => (on ? 'visible' : 'none');
+  for (const id of ['box-dot', 'box-num'])
+    map.setLayoutProperty(id, 'visibility', vis(layerState.boxes));
+  for (const id of ['district-fill', 'district-line'])
+    map.setLayoutProperty(id, 'visibility', vis(layerState.districts));
+}
+
+function paintOverlays() {
+  if (!mapLoaded) return;
+
+  if (_bundle.boxes) {
+    map.getSource('boxes').setData({
+      type: 'FeatureCollection',
+      features: _bundle.boxes.map(b => pt(b.x, b.y, { n: String(b.n), l: b.l || '' })),
+    });
+  }
+  if (_bundle.districts) {
+    map.getSource('districts').setData({
+      type: 'FeatureCollection',
+      // `r` is a flat list of rings. Each becomes its own polygon rather than
+      // being nested as outer + holes: BFD districts have no holes, and a
+      // wrong guess at nesting would silently punch one out.
+      features: _bundle.districts.map(d => ({
+        type: 'Feature',
+        properties: { d: d.d },
+        geometry: { type: 'MultiPolygon', coordinates: d.r.map(ring => [ring]) },
+      })),
+    });
+  }
 }
 
 // Swapping a source URL in place means tearing down the vector tile worker
@@ -606,8 +1018,26 @@ function paintHydrantsOnMap(ease = true) {
       id: h.id,
     })),
   });
-  if (ease) map.easeTo({ center: [lastLng, lastLat], zoom: 17, duration: 600 });
-  else      map.jumpTo({ center: [lastLng, lastLat], zoom: 17 });
+  frameIncident(ease);
+}
+
+// Zoom 17 over the incident is the right default and matches the live app,
+// but a fixed zoom can push the alarm box off-screen — on a short viewport the
+// nearest box lands above the top edge, and the box is the one thing dispatch
+// actually says out loud. So: frame the incident, the three nearest hydrants
+// and the box, never zooming in past 17 and only zooming out as far as needed.
+function frameIncident(ease = true) {
+  const pts = [[lastLng, lastLat]];
+  for (const h of hydrantsData.slice(0, 3)) pts.push([h.lng, h.lat]);
+  if (currentBoxRec) pts.push([currentBoxRec.x, currentBoxRec.y]);
+
+  const bounds = pts.reduce((b, p) => b.extend(p),
+    new maplibregl.LngLatBounds(pts[0], pts[0]));
+  map.fitBounds(bounds, {
+    padding: { top: 46, bottom: 34, left: 34, right: 34 },
+    maxZoom: 17,
+    duration: ease ? 600 : 0,
+  });
 }
 
 async function showHydrants(lat, lng) {
@@ -619,6 +1049,8 @@ async function showHydrants(lat, lng) {
   hydrantsData = hydrantsNear(lat, lng);
   const list = hydrantsData;
 
+  // Chips first: they resolve the alarm box, and the map frames it.
+  paintChips(lat, lng);
   paintHydrantsOnMap(true);
 
   $('panel').innerHTML = list.length ? list.map((h, i) => `
@@ -671,6 +1103,24 @@ $('rmBtn').addEventListener('click', removeBasemap);
 addEventListener('online',  paintStorageBar);
 addEventListener('offline', paintStorageBar);
 
+$('chipBox').addEventListener('click', () => {
+  if (!currentCardBox) return;
+  openCard(currentCardBox, currentCardBox !== currentBox ? currentBox : null);
+});
+$('cardClose').addEventListener('click', closeCard);
+// Tapping the dimmed area closes; tapping inside the sheet must not.
+$('cardWrap').addEventListener('click', e => { if (e.target.id === 'cardWrap') closeCard(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
+
+$('layerbar').addEventListener('click', e => {
+  const btn = e.target.closest('.lyr');
+  if (!btn) return;
+  const key = btn.dataset.layer;
+  layerState[key] = !layerState[key];
+  btn.classList.toggle('on', layerState[key]);
+  applyLayerState();
+});
+
 // ── boot ─────────────────────────────────────────────────────────────────────
 $('verTag').textContent = BUILD;
 
@@ -682,6 +1132,12 @@ $('verTag').textContent = BUILD;
   const ok = await ensureHydrants();
   setStatus(ok ? 'Ready. Tap 📍 or enter coordinates.'
                : '⚠️  Hydrant database unavailable.');
+
+  // Dispatch data is secondary — it loads behind the hydrants and the chips
+  // fill in when it lands. A search that happened first is repainted.
+  await Promise.all(['boxes', 'districts', 'cards'].map(ensureBundle));
+  paintOverlays();
+  if (lastLat != null) paintChips(lastLat, lastLng);
 })();
 
 if ('serviceWorker' in navigator) {

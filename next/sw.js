@@ -12,7 +12,7 @@
 // Bump this whenever a file in vendor/, fonts/ or sprites/ changes. The page
 // itself does NOT need a bump: navigations are network-first below, so a new
 // index.html lands as soon as there is a signal.
-const CACHE = 'hm-next-v2';
+const CACHE = 'hm-next-v3';
 
 const FONT_RANGES = ['0-255', '256-511', '8192-8447'];
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
@@ -29,9 +29,12 @@ const SHELL = [
   './sprites/dark@2x.json',
   './sprites/dark@2x.png',
   // One directory up, so outside this worker's scope — but scope limits which
-  // PAGES a worker controls, not which requests those pages may make, so this
-  // is both cacheable here and served from here.
+  // PAGES a worker controls, not which requests those pages may make, so these
+  // are both cacheable here and served from here.
   '../boston_hydrants.json.gz',
+  '../boston_boxes.json.gz',
+  '../boston_districts.json.gz',
+  '../running_cards.json.gz',
 ].concat(
   FONT_STACKS.flatMap(s => FONT_RANGES.map(r => `./fonts/${s}/${r}.pbf`)),
 );
