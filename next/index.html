@@ -179,12 +179,14 @@
   #dueList .due-empty { color: var(--muted); }
 
   /* Dispatch chips — box, district, cross streets. */
+  /* Centred, matching the live app's #panelHeader. Wrapping rather than
+     scrolling on purpose: justify-content:center pushes any overflow past
+     the LEFT edge of a scroll container, where it cannot be reached. */
   #chips {
-    display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+    display: flex; align-items: center; justify-content: center;
+    gap: 7px; flex-wrap: wrap;
     padding: 9px 12px; background: #0d0f15; border-bottom: 1px solid var(--line);
-    overflow-x: auto; scrollbar-width: none;
   }
-  #chips::-webkit-scrollbar { display: none; }
   .chip {
     flex: 0 0 auto; font-size: 12px; font-weight: 800; letter-spacing: .04em;
     border-radius: 7px; padding: 5px 9px; border: 1px solid var(--line);
@@ -197,7 +199,8 @@
   .chip.dist { background: #1b2340; border-color: #2d3a66; color: #aab7ff; }
   .chip.loc  { font-weight: 600; letter-spacing: 0; color: var(--muted);
                background: transparent; border-color: transparent; padding-left: 2px;
-               white-space: nowrap; }
+               white-space: nowrap; max-width: 100%;
+               overflow: hidden; text-overflow: ellipsis; }
 
   #layerbar {
     position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; gap: 6px;
@@ -339,7 +342,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.3';
+const BUILD = 'next-0.4';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1197,28 +1200,73 @@ function parseLatLng(s) {
   return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
 }
 
-// SAM abbreviates: "100 South Campus Drive" is stored as "100 S Campus Dr".
-// Type it in full and a plain substring match finds nothing. Both the stored
-// address and the query are pushed through the same abbreviations, so it no
-// longer matters which way round either was written.
+// SAM abbreviates, and not consistently: 2,173 addresses end in "Dr" while
+// 1,247 spell "Centre" out, and one lone record says "Terminal Wharf" where
+// 303 others say "Whf". So the stored address and the query both go through
+// the same table. The folding is symmetrical, which means it can only ever
+// ADD matches - whichever way round either side was written, the two land on
+// the same token.
+//
+// Every entry below was counted off the 132,079 records rather than guessed.
+// That is how City Hall turned out to be "1 City Hall Plz", and how the
+// Charles River Dam turned up stored as "Dm".
 const ABBR = {
+  // Directionals, both ways round: 2,882 records use "E", 34 use "East".
   north: 'n', south: 's', east: 'e', west: 'w',
   northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw',
-  street: 'st', streets: 'st', sts: 'st',
-  avenue: 'ave', av: 'ave', avenues: 'ave',
-  road: 'rd', drive: 'dr', lane: 'ln', place: 'pl', court: 'ct',
-  square: 'sq', boulevard: 'blvd', terrace: 'ter', parkway: 'pkwy',
-  highway: 'hwy', circle: 'cir', turnpike: 'tpke', expressway: 'expy',
-  wharf: 'whf', extension: 'ext', heights: 'hts',
-  // The rest of the suffixes Boston actually uses, counted off the data
-  // rather than guessed: City Hall is "1 City Hall Plz", not Plaza.
-  plaza: 'plz', green: 'grn', crescent: 'cres', circuit: 'cirt',
+
+  // Suffixes. Plurals fold into the singular so "Pama Garden" still finds
+  // "Pama Gdns" - the data writes that one plural and nobody says it so.
+  street: 'st', streets: 'st', sts: 'st', str: 'st',
+  avenue: 'ave', avenues: 'ave', av: 'ave',
+  road: 'rd', roads: 'rd',
+  drive: 'dr', drives: 'dr',
+  driveway: 'drwy',
+  lane: 'ln', lanes: 'ln',
+  place: 'pl', places: 'pl',
+  court: 'ct', courts: 'ct', crt: 'ct',
+  square: 'sq', squares: 'sq', sqr: 'sq',
+  boulevard: 'blvd', boulevards: 'blvd', boul: 'blvd',
+  terrace: 'ter', terraces: 'ter', terr: 'ter',
+  parkway: 'pkwy', parkways: 'pkwy', pkway: 'pkwy',
+  highway: 'hwy', highways: 'hwy',
+  circle: 'cir', circles: 'cir',
+  circuit: 'cirt',
+  crescent: 'cres',
+  turnpike: 'tpke', tpk: 'tpke', tnpk: 'tpke',
+  expressway: 'expy', expwy: 'expy', expway: 'expy',
+  wharf: 'whf', wharves: 'whf',
+  plaza: 'plz', plazas: 'plz',
+  green: 'grn', greens: 'grn',
+  garden: 'gdn', gardens: 'gdn', gdns: 'gdn',
+  alley: 'aly', alleys: 'aly',
+  center: 'ctr', centers: 'ctr', centre: 'ctr', centres: 'ctr',
+  causeway: 'cwy',
+  view: 'vw', views: 'vw',
+  dam: 'dm',
+  extension: 'ext', extensions: 'ext',
+  heights: 'hts',
+
+  // Not suffixes - name words SAM spells out in full: 700 "Mount", 325
+  // "Point", 50 "Fort", 995 "Saint". Mapping these is what lets you type the
+  // short form you would actually say out loud.
+  mount: 'mt', fort: 'ft', point: 'pt', points: 'pt',
+  saint: 'st', saints: 'st',
 };
-// "Saint" deliberately absent: SAM writes Street as "St" too, and folding
-// them together would make every saint match every street.
+// On saint -> st: this does mean "st mary" also offers "Mary St". That is a
+// few extra rows in a list already capped at seven, and it buys the 315
+// addresses where Saint is followed by something other than St - Saint
+// Andrew Rd (105 of them), Saint Marks Rd, Saint Theresa Ave. Those could
+// not be reached by typing "St" at all before, because the token "st" is
+// not inside "saint". Folding never hides a correct match, so the trade is
+// a little noise for recall, made deliberately.
 
 function norm(s) {
   return String(s).toLowerCase()
+    // Apostrophes are removed, not turned into spaces: 418 addresses have
+    // one, and "baker s aly" would match neither "bakers" nor "baker's".
+    // Written as escapes so the regex cannot depend on charset decoding.
+    .replace(/[\u0027\u2019]/g, '')
     .replace(/[.,#]/g, ' ')
     .trim().split(/\s+/)
     .map(t => ABBR[t] || t)
