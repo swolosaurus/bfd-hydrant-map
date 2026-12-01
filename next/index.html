@@ -185,7 +185,8 @@
   #chips {
     display: flex; align-items: center; justify-content: center;
     gap: 7px; flex-wrap: wrap;
-    padding: 9px 12px; background: #0d0f15; border-bottom: 1px solid var(--line);
+    padding: 9px 12px; background: #0d0f15;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
   }
   .chip {
     flex: 0 0 auto; font-size: 12px; font-weight: 800; letter-spacing: .04em;
@@ -209,6 +210,60 @@
                white-space: nowrap; max-width: 100%;
                overflow: hidden; text-overflow: ellipsis; }
   .chip.loc:empty { display: none; }
+
+  /* Unit picker, assignment and cover chips - the live app's #unitPicker /
+     #assignChip / #coverChip, restyled to this build's chip shape. Coloured
+     by company category so the chip reads as your rig at a glance. */
+  #unitPicker { cursor: pointer; display: inline-flex; align-items: center;
+                gap: 4px; white-space: nowrap; }
+  #unitPicker .caret { opacity: .6; font-size: 10px; }
+  #unitPicker.cat-engine  { background: #FF6B6B; border-color: #FF6B6B; color: #111; }
+  #unitPicker.cat-ladder  { background: #FFD400; border-color: #FFD400; color: #111; }
+  #unitPicker.cat-special { background: #4FC3F7; border-color: #4FC3F7; color: #111; }
+  #unitPicker.cat-chief   { background: #FFFFFF; border-color: #FFFFFF; color: #111; }
+  #assignChip, #coverChip { display: none; font-size: 11px; letter-spacing: .02em; }
+  #assignChip.show { display: inline-block; background: var(--red);
+                     border-color: var(--red); color: #fff; }
+  #coverChip.show  { display: inline-block; background: #FFA000;
+                     border-color: #FFA000; color: #111; }
+
+  /* Your company, wherever it appears in the first-due list. */
+  #dueList .my-unit { background: #fff; color: #111; padding: 1px 5px;
+                      border-radius: 3px; font-weight: 800;
+                      box-shadow: 0 0 0 1px rgba(255,255,255,.4); }
+
+  /* Unit modal - full-screen, category tabs over a grid of companies. */
+  #unitModal { position: fixed; inset: 0; background: rgba(0,0,0,.93);
+               z-index: 70; display: none; flex-direction: column; }
+  #unitModal.show { display: flex; }
+  #unitModalClose { position: absolute; top: 8px; right: 8px;
+                    width: 36px; height: 36px; border-radius: 50%;
+                    background: rgba(255,255,255,.22); color: #fff;
+                    font-size: 18px; border: none; cursor: pointer; z-index: 71; }
+  #unitModalTitle { padding: 16px 16px 4px; font-size: 13px; font-weight: 700;
+                    letter-spacing: 1px; text-transform: uppercase;
+                    color: var(--muted); flex-shrink: 0; }
+  #unitTabs { display: flex; gap: 4px; padding: 8px 12px; flex-shrink: 0; }
+  #unitTabs button { flex: 1; padding: 9px 0; border: none; cursor: pointer;
+                     font-weight: 800; letter-spacing: .4px; font-size: 12px;
+                     color: #111; border-radius: 6px; opacity: .55;
+                     font-family: inherit; transition: opacity .15s; }
+  #unitTabs button[data-cat=engine]  { background: #FF6B6B; }
+  #unitTabs button[data-cat=ladder]  { background: #FFD400; }
+  #unitTabs button[data-cat=special] { background: #4FC3F7; }
+  #unitTabs button[data-cat=chief]   { background: #FFFFFF; }
+  #unitTabs button.active { opacity: 1; }
+  #unitClear { margin: 0 12px 8px; padding: 8px; background: transparent;
+               border: 1px solid var(--line); border-radius: 6px;
+               color: var(--muted); font-size: 12px; font-weight: 600;
+               letter-spacing: .5px; cursor: pointer; flex-shrink: 0;
+               font-family: inherit; }
+  #unitGrid { flex: 1; overflow-y: auto; padding: 6px 12px 20px; display: grid;
+              grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .unit-cell { background: #171b24; border: 1px solid var(--line);
+               color: var(--text); padding: 14px 6px; border-radius: 6px;
+               text-align: center; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .unit-cell.selected { box-shadow: inset 0 0 0 2px #fff; background: #222838; }
 
   #layerbar {
     position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; gap: 6px;
@@ -291,12 +346,6 @@
   </div>
   <div id="dlbar"><div id="dlfill"></div></div>
 
-  <div id="chips" hidden>
-    <button class="chip box" id="chipBox">BOX —</button>
-    <span class="chip dist" id="chipDist">D—</span>
-    <span class="chip loc" id="chipLoc"></span>
-  </div>
-
   <div id="mapwrap">
     <div id="map"></div>
     <div id="layerbar">
@@ -307,10 +356,36 @@
   </div>
 
   <div id="status">Type an address, a box number or a street — or tap 📍.</div>
+
+  <!-- Panel header. In the live app this row sits HERE - between the map and
+       the lists - carrying the box, your unit and your assignment. It is not
+       a bar above the map. -->
+  <div id="chips" hidden>
+    <button class="chip box" id="chipBox">BOX —</button>
+    <span class="chip dist" id="chipDist">D—</span>
+    <button class="chip" type="button" id="unitPicker" aria-label="Pick your unit"><span id="unitPickerLabel">Pick unit</span><span class="caret">▾</span></button>
+    <span class="chip" id="assignChip" aria-label="Your alarm assignment"></span>
+    <span class="chip" id="coverChip" aria-label="Your covering move"></span>
+    <span class="chip loc" id="chipLoc"></span>
+  </div>
+
   <div id="panel">
     <div id="hydrantList"><div class="empty">No search yet.</div></div>
     <div id="dueList" aria-label="First three due"></div>
   </div>
+</div>
+
+<div id="unitModal" role="dialog" aria-label="Pick your unit">
+  <button id="unitModalClose" type="button" aria-label="Close">✕</button>
+  <div id="unitModalTitle">Your company</div>
+  <div id="unitTabs">
+    <button type="button" data-cat="engine">ENGINE</button>
+    <button type="button" data-cat="ladder">LADDER</button>
+    <button type="button" data-cat="special">SPECIAL</button>
+    <button type="button" data-cat="chief">CHIEF</button>
+  </div>
+  <button id="unitClear" type="button">Clear selection</button>
+  <div id="unitGrid"></div>
 </div>
 
 <div id="cardWrap" hidden>
@@ -350,7 +425,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.5';
+const BUILD = 'next-0.6';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -693,19 +768,244 @@ function renderDueList(card) {
     .filter(Boolean);
   if (!rows.length) { el.classList.remove('show'); el.innerHTML = ''; return; }
 
-  const line = (arr, cls) => (arr && arr.length)
-    ? `<div class="${cls}">${esc(arr.join(' '))}</div>`
+  // Wrap any token that is YOUR company in a highlight span. Tokens are
+  // space-separated inside a cell ("E18 E16 E52-RIT"), so split, match on the
+  // normalised code, and rejoin - the text still reads exactly as printed.
+  const hl = (arr, cellCat) => (arr || []).map(cell =>
+    String(cell).split(/\s+/).map(tok =>
+      (_selectedUnit && _selectedUnit.cat === cellCat &&
+       normalizeUnit(tok) === _selectedUnit.code)
+        ? `<span class="my-unit">${esc(tok)}</span>`
+        : esc(tok)
+    ).join(' ')
+  ).join(' ');
+
+  const line = (arr, cls, cellCat) => (arr && arr.length)
+    ? `<div class="${cls}">${hl(arr, cellCat)}</div>`
     : `<div class="due-empty">—</div>`;
 
   el.innerHTML = rows.map(r => `
     <div class="alarm-block">
       <div class="due-tag">${esc(r.alarm)}</div>
-      ${line(r.engine,  'due-eng')}
-      ${line(r.ladder,  'due-lad')}
-      ${line(r.special, 'due-spc')}
-      ${line(r.chief,   'due-chf')}
+      ${line(r.engine,  'due-eng', 'engine')}
+      ${line(r.ladder,  'due-lad', 'ladder')}
+      ${line(r.special, 'due-spc', 'special')}
+      ${line(r.chief,   'due-chf', 'chief')}
     </div>`).join('');
   el.classList.add('show');
+}
+
+// ── unit picker ──────────────────────────────────────────────────────────────
+// Ported from the live app. Your company is remembered in localStorage, shown
+// as a chip beside the box, and highlighted wherever it appears in the first
+// due list - so you can find your own assignment without reading the card.
+const UNIT_STORAGE_KEY = 'bfd_my_unit';
+const UNIT_CATEGORIES  = ['engine', 'ladder', 'special', 'chief'];
+let _selectedUnit = null;   // { cat, code } or null
+let _unitRoster   = null;
+let _activeTab    = 'engine';
+
+// Strip the suffixes the cards hang off a company: -RIT, -ACCT, -2A and so on.
+function _stripUnitSuffix(s) {
+  return s.replace(/[-]?(RIT|ACCT|PERM|2A|ACT|RT)$/i, '').replace(/[-\s]+$/, '');
+}
+
+// Normalise a card token into a canonical code, or null if it is junk.
+// E04 -> E4, L01 -> L1, TL03 -> TL3, DV1 -> Div1.
+function normalizeUnit(raw) {
+  if (!raw) return null;
+  const s = _stripUnitSuffix(String(raw).trim());
+  if (!s) return null;
+  let m;
+  if ((m = s.match(/^E0?(\d{1,2})$/i)))  return 'E'   + parseInt(m[1], 10);
+  if ((m = s.match(/^L0?(\d{1,2})$/i)))  return 'L'   + parseInt(m[1], 10);
+  if ((m = s.match(/^TL0?(\d{1,2})$/i))) return 'TL'  + parseInt(m[1], 10);
+  if ((m = s.match(/^R0?(\d{1,2})$/i)))  return 'R'   + parseInt(m[1], 10);
+  if ((m = s.match(/^D0?(\d{1,2})$/i)))  return 'D'   + parseInt(m[1], 10);
+  if ((m = s.match(/^DV0?(\d{1,2})$/i))) return 'Div' + parseInt(m[1], 10);
+  if ((m = s.match(/^H0?(\d{1,2})$/i)))  return 'H'   + parseInt(m[1], 10);
+  if ((m = s.match(/^W0?(\d{1,2})$/i)))  return 'W'   + parseInt(m[1], 10);
+  if ((m = s.match(/^K0?(\d{1,2})$/i)))  return 'K'   + parseInt(m[1], 10);
+  if ((m = s.match(/^M0?(\d{1,2})$/i)))  return 'M'   + parseInt(m[1], 10);
+  if ((m = s.match(/^C0?(\d{1,2})$/i)))  return 'C'   + parseInt(m[1], 10);
+  const NAMED = ['MCP', 'MU', 'MCT', 'HAZMT1', 'RT', 'MCP/W12'];
+  if (NAMED.includes(s.toUpperCase())) return s.toUpperCase();
+  return null;
+}
+
+// Category by prefix, not by which cell the token sat in: an engine covering
+// for an out-of-service ladder still belongs under Engine in the picker.
+function categorizeUnit(n) {
+  if (!n) return null;
+  if (/^E\d+$/.test(n))                                  return 'engine';
+  if (/^L\d+$/.test(n) || /^TL\d+$/.test(n))             return 'ladder';
+  if (/^D\d+$/.test(n) || /^Div\d+$/.test(n) ||
+      /^C\d+$/.test(n))                                  return 'chief';
+  if (/^R\d+$/.test(n) || /^W\d+$/.test(n) ||
+      /^H\d+$/.test(n) || /^K\d+$/.test(n) ||
+      /^M\d+$/.test(n))                                  return 'special';
+  if (['MCP', 'MU', 'MCT', 'HAZMT1'].includes(n))        return 'special';
+  return null;
+}
+
+// Strict BFD roster. Anything off this list is a scanning artefact or a
+// mutual-aid unit and must not reach the picker.
+const UNIT_ALLOWLIST = {
+  engine: new Set(['E2','E3','E4','E5','E7','E8','E9','E10','E14','E16','E17',
+    'E18','E20','E21','E22','E24','E28','E29','E30','E32','E33','E37','E39',
+    'E41','E42','E48','E49','E50','E51','E52','E53','E55','E56']),
+  ladder: new Set(['L1','L2','L4','L6','L7','L9','L11','L14','L15','L16','L17',
+    'L18','L19','L21','L23','L24','L25','L26','L28','L29','TL3','TL10']),
+  special: new Set(['R1','R2','MU','MCP','MCT','W25','H2','H7','H8','HAZMT1']),
+  chief: new Set(['D1','D3','D4','D6','D7','D8','D9','D10','D11','D12','Div1','Div2']),
+};
+
+// One pass over the cards bundle builds the four rosters.
+function _buildUnitRoster() {
+  const cards = _bundle.cards;
+  if (!cards) return null;
+  const sets = { engine: new Set(), ladder: new Set(), special: new Set(), chief: new Set() };
+  for (const card of Object.values(cards)) {
+    const rows = card && card.respond_to_fire;
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      for (const cat of UNIT_CATEGORIES) {
+        for (const cell of (row[cat] || [])) {
+          for (const raw of String(cell).split(/\s+/)) {
+            const target = categorizeUnit(normalizeUnit(raw));
+            if (target) sets[target].add(normalizeUnit(raw));
+          }
+        }
+      }
+    }
+  }
+  const sortFn = (a, b) => {
+    const re = /^([A-Za-z]+)(\d+)?$/, ma = a.match(re), mb = b.match(re);
+    if (ma && mb) {
+      if (ma[1] !== mb[1]) return ma[1] < mb[1] ? -1 : 1;
+      return parseInt(ma[2] || '0', 10) - parseInt(mb[2] || '0', 10);
+    }
+    return a < b ? -1 : 1;
+  };
+  const keep = (cat, arr) => arr.filter(u => UNIT_ALLOWLIST[cat].has(u)).sort(sortFn);
+  return {
+    engine:  keep('engine',  [...sets.engine]),
+    ladder:  keep('ladder',  [...sets.ladder]),
+    special: keep('special', [...sets.special]),
+    chief:   keep('chief',   [...sets.chief]),
+  };
+}
+function _ensureUnitRoster() {
+  if (!_unitRoster) _unitRoster = _buildUnitRoster();
+  return _unitRoster;
+}
+
+function _loadSelectedUnit() {
+  try {
+    const raw = localStorage.getItem(UNIT_STORAGE_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (o && UNIT_CATEGORIES.includes(o.cat) && typeof o.code === 'string') return o;
+  } catch (e) {}
+  return null;
+}
+function _saveSelectedUnit(u) {
+  try {
+    if (u) localStorage.setItem(UNIT_STORAGE_KEY, JSON.stringify(u));
+    else   localStorage.removeItem(UNIT_STORAGE_KEY);
+  } catch (e) {}
+}
+
+// The card currently on screen - may be a stand-in from a neighbouring box.
+function _currentCard() {
+  return (_bundle.cards && currentCardBox) ? _bundle.cards[currentCardBox] : null;
+}
+
+// Which alarm (1ST / SS / 2ND / 3RD) your company is on for this card.
+function _alarmFor(card, unit) {
+  if (!card || !unit || !Array.isArray(card.respond_to_fire)) return null;
+  for (const row of card.respond_to_fire) {
+    for (const cell of (row[unit.cat] || [])) {
+      for (const raw of String(cell).split(/\s+/)) {
+        if (normalizeUnit(raw) === unit.code) return row.alarm || null;
+      }
+    }
+  }
+  return null;
+}
+
+// Covering moves read "E32>E08" - you on the left, the house you cover on the
+// right. Only engines and ladders get them.
+function _coverFor(card, unit) {
+  if (!card || !unit || !Array.isArray(card.covering_assignments)) return null;
+  if (unit.cat !== 'engine' && unit.cat !== 'ladder') return null;
+  for (const row of card.covering_assignments) {
+    for (const cell of (row[unit.cat] || [])) {
+      const parts = String(cell).split('>');
+      if (parts.length !== 2) continue;
+      if (normalizeUnit(parts[0]) === unit.code) {
+        return { alarm: row.alarm || null,
+                 dest: normalizeUnit(parts[1]) || parts[1].trim() };
+      }
+    }
+  }
+  return null;
+}
+
+// Refresh all three chips against whatever box is showing.
+function updateUnitPickerLabel() {
+  const btn = $('unitPicker'), label = $('unitPickerLabel');
+  const assign = $('assignChip'), cover = $('coverChip');
+  if (!btn) return;
+  UNIT_CATEGORIES.forEach(c => btn.classList.remove('cat-' + c));
+  assign.classList.remove('show');
+  cover.classList.remove('show');
+  if (!_selectedUnit) { label.textContent = 'Pick unit'; return; }
+  label.textContent = _selectedUnit.code;
+  btn.classList.add('cat-' + _selectedUnit.cat);
+
+  const card = _currentCard();
+  const a = _alarmFor(card, _selectedUnit);
+  const c = _coverFor(card, _selectedUnit);
+  if (a) { assign.textContent = a; assign.classList.add('show'); }
+  if (c) {
+    cover.textContent = c.alarm ? `${c.alarm} → ${c.dest}` : `→ ${c.dest}`;
+    cover.classList.add('show');
+  }
+}
+
+function setSelectedUnit(u) {
+  _selectedUnit = u;
+  _saveSelectedUnit(u);
+  updateUnitPickerLabel();
+  renderDueList(_currentCard());   // repaint so the highlight follows
+}
+
+function openUnitModal() {
+  if (!_ensureUnitRoster()) { $('status').textContent = 'Running cards still loading…'; return; }
+  _activeTab = (_selectedUnit && _selectedUnit.cat) || 'engine';
+  renderUnitTabs();
+  renderUnitGrid();
+  $('unitModal').classList.add('show');
+}
+function closeUnitModal() { $('unitModal').classList.remove('show'); }
+
+function renderUnitTabs() {
+  document.querySelectorAll('#unitTabs button').forEach(b =>
+    b.classList.toggle('active', b.dataset.cat === _activeTab));
+}
+function renderUnitGrid() {
+  const roster = _ensureUnitRoster(), grid = $('unitGrid');
+  if (!roster) { grid.innerHTML = ''; return; }
+  const list = roster[_activeTab] || [];
+  if (!list.length) {
+    grid.innerHTML = '<div style="color:var(--muted);padding:20px;grid-column:1/-1;text-align:center">No units found</div>';
+    return;
+  }
+  grid.innerHTML = list.map(code => {
+    const sel = _selectedUnit && _selectedUnit.cat === _activeTab && _selectedUnit.code === code;
+    return `<div class="unit-cell${sel ? ' selected' : ''}" data-code="${esc(code)}">${esc(code)}</div>`;
+  }).join('');
 }
 
 // ── dispatch chips ───────────────────────────────────────────────────────────
@@ -746,6 +1046,7 @@ function paintChips(lat, lng) {
   chips.hidden = false;
 
   renderDueList(currentCardBox && cards ? cards[currentCardBox] : null);
+  updateUnitPickerLabel();
 }
 
 // ── offline basemap ──────────────────────────────────────────────────────────
@@ -1441,6 +1742,26 @@ $('chipBox').addEventListener('click', () => {
   if (!currentCardBox) return;
   openCard(currentCardBox, currentCardBox !== currentBox ? currentBox : null);
 });
+// ── unit picker wiring ───────────────────────────────────────────────────────
+_selectedUnit = _loadSelectedUnit();
+updateUnitPickerLabel();
+
+$('unitPicker').addEventListener('click', e => { e.stopPropagation(); openUnitModal(); });
+$('unitModalClose').addEventListener('click', closeUnitModal);
+$('unitModal').addEventListener('click', e => {
+  if (e.target.id === 'unitModal') closeUnitModal();   // backdrop tap closes
+});
+document.querySelectorAll('#unitTabs button').forEach(b => {
+  b.addEventListener('click', () => { _activeTab = b.dataset.cat; renderUnitTabs(); renderUnitGrid(); });
+});
+$('unitGrid').addEventListener('click', e => {
+  const cell = e.target.closest('.unit-cell');
+  if (!cell) return;
+  setSelectedUnit({ cat: _activeTab, code: cell.dataset.code });
+  closeUnitModal();
+});
+$('unitClear').addEventListener('click', () => { setSelectedUnit(null); renderUnitGrid(); });
+
 $('cardClose').addEventListener('click', closeCard);
 // Tapping the dimmed area closes; tapping inside the sheet must not.
 $('cardWrap').addEventListener('click', e => { if (e.target.id === 'cardWrap') closeCard(); });
