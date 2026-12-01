@@ -197,10 +197,18 @@
   .chip.box.sub    { background: #7a1020; border-color: #a2384a; }
   .chip.box.nocard { background: transparent; border-color: var(--red); color: #ff8294; }
   .chip.dist { background: #1b2340; border-color: #2d3a66; color: #aab7ff; }
-  .chip.loc  { font-weight: 600; letter-spacing: 0; color: var(--muted);
-               background: transparent; border-color: transparent; padding-left: 2px;
+  /* The cross street gets its own line so it cannot shove BOX and the
+     district off centre. The live app does not carry it in this row at all -
+     it goes to the status bar - but keeping it here, centred underneath, is
+     the same information one glance closer. :empty so a blank second row
+     never appears before a search. */
+  .chip.loc  { flex: 0 0 100%; order: 9; text-align: center;
+               font-weight: 600; letter-spacing: 0; color: var(--muted);
+               background: transparent; border-color: transparent;
+               padding: 0 2px; margin-top: -1px;
                white-space: nowrap; max-width: 100%;
                overflow: hidden; text-overflow: ellipsis; }
+  .chip.loc:empty { display: none; }
 
   #layerbar {
     position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; gap: 6px;
