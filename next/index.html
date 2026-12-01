@@ -242,6 +242,15 @@
     background: transparent; color: #fff;
     box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.85);
   }
+  /* RIT is a ROLE, not a company - every card names one engine, one ladder
+     and one chief as the rapid intervention team, 5,397 of them across the
+     bundle. Green so the role reads at a glance instead of blending into the
+     company colour of whatever row it landed in. Same ID prefix as .my-unit,
+     for the same reason: it has to outrank `.due.eng span`. */
+  #dueList .rit, #cardBody .rit { color: #3ddc84; }
+  /* Yours AND the RIT: keep the white chip, darken the green to hold contrast
+     against it. */
+  #dueList .my-unit.rit, #cardBody .my-unit.rit { color: #0b7a3b; }
 
   /* Unit modal - full-screen, category tabs over a grid of companies. */
   #unitModal { position: fixed; inset: 0; background: rgba(0,0,0,.93);
@@ -276,6 +285,13 @@
                text-align: center; font-weight: 700; font-size: 14px; cursor: pointer; }
   .unit-cell.selected { box-shadow: inset 0 0 0 2px #fff; background: #222838; }
 
+  /* The flame that sits in the incident dot. pointer-events:none so it never
+     swallows a tap meant for a hydrant underneath it. */
+  .incident-flame {
+    font-size: 13px; line-height: 1;
+    pointer-events: none; user-select: none;
+    text-shadow: 0 0 2px rgba(0,0,0,.4);
+  }
   #layerbar {
     position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; gap: 6px;
   }
@@ -436,7 +452,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.8';
+const BUILD = 'next-0.9';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -971,14 +987,20 @@ function _coverFor(card, unit) {
 function markMyUnit(cellText) {
   const mine = _selectedUnit && _selectedUnit.code;
   return String(cellText).split(/\s+/).map(tok => {
-    if (!mine) return esc(tok);
-    if (normalizeUnit(tok) === mine) return `<span class="my-unit">${esc(tok)}</span>`;
-    const p = tok.split('>');
-    if (p.length === 2) {
-      if (normalizeUnit(p[0]) === mine) return `<span class="my-unit">${esc(tok)}</span>`;
-      if (normalizeUnit(p[1]) === mine) return `<span class="my-unit dest">${esc(tok)}</span>`;
+    // RIT is a role rather than a company, so it is coloured whether or not a
+    // unit is picked - hence this sits ABOVE the `mine` check. Every one of
+    // the 5,397 RIT tokens in the bundle is <COMPANY>-RIT and none appear
+    // inside a covering pair, so the suffix test is enough.
+    const rit = /-RIT$/i.test(tok) ? ' rit' : '';
+    if (mine) {
+      if (normalizeUnit(tok) === mine) return `<span class="my-unit${rit}">${esc(tok)}</span>`;
+      const p = tok.split('>');
+      if (p.length === 2) {
+        if (normalizeUnit(p[0]) === mine) return `<span class="my-unit${rit}">${esc(tok)}</span>`;
+        if (normalizeUnit(p[1]) === mine) return `<span class="my-unit dest${rit}">${esc(tok)}</span>`;
+      }
     }
-    return esc(tok);
+    return rit ? `<span class="rit">${esc(tok)}</span>` : esc(tok);
   }).join(' ');
 }
 // Refresh all three chips against whatever box is showing.
@@ -1456,11 +1478,28 @@ const COLORS  = ['#ff3b30', '#ff9f0a', '#ffd60a', '#0a84ff'];
 const TCOLORS = ['#ffffff', '#000000', '#000000', '#ffffff'];
 const BADGES  = ['b1', 'b2', 'b3', 'bn'];
 
+// The flame rides on a DOM marker rather than a symbol layer. A symbol layer
+// would need U+1F525 present in the glyph stack, and fonts/ mirrors only Noto
+// Sans ranges 0-255 / 256-511 / 8192-8447 - the emoji would render as nothing
+// at all, with no error, the same quiet failure mode as the Bold stack noted
+// above. A DOM element uses the system emoji font and always draws. It also
+// survives a style reload, which a layer does not.
+let _incidentFlame = null;
+function placeIncidentFlame(lng, lat) {
+  if (!_incidentFlame) {
+    const el = document.createElement('div');
+    el.className = 'incident-flame';
+    el.textContent = '\u{1F525}';
+    _incidentFlame = new maplibregl.Marker({ element: el, anchor: 'center' });
+  }
+  _incidentFlame.setLngLat([lng, lat]).addTo(map);
+}
 function paintHydrantsOnMap(ease = true) {
   if (!mapLoaded || lastLat == null) return;
   map.getSource('incident').setData({
     type: 'FeatureCollection', features: [pt(lastLng, lastLat, {})],
   });
+  placeIncidentFlame(lastLng, lastLat);
   map.getSource('hydrants').setData({
     type: 'FeatureCollection',
     features: hydrantsData.map((h, i) => pt(h.lng, h.lat, {
