@@ -477,7 +477,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.3';
+const BUILD = 'next-1.4';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1308,7 +1308,23 @@ const EN_LABEL = ['coalesce', ['get', 'name:en'], ['get', 'name']];
 // we rewrite the condition in place and drop "path" from it, leaving "other"
 // - living streets, busways, bus lanes - alone. roads_pier is keyed on
 // kind_detail=="pier" and is untouched, so piers survive.
+// kind="path" is NOT all footpaths, and next-1.2 learned that the hard way.
+// OSM files pedestrianised STREETS under the same kind: Washington, Franklin,
+// Bromfield, Winter Place, Spring Lane - most of Downtown Crossing - plus
+// alleys and emergency access ways. Dropping the whole kind left downtown a
+// grey void with box 1273 floating in the middle of it.
+//
+// These three kind_detail values are streets a company can be sent down, so
+// they stay. Everything else under kind="path" still goes: sidewalk, footway,
+// crossing, cycleway, steps, track, corridor, the generic woodland trail.
+// kind_detail="pier" is left to roads_pier, which keys on it directly.
+const PATH_IS_REALLY_A_STREET = ['pedestrian', 'emergency_access', 'alley'];
+
 function hideFootpaths(layers) {
+  // kind=="path" AND one of the drivable details - legacy form throughout, so
+  // it drops straight into the theme's own ["all"] / ["in"] conditions.
+  const streets = ['all', ['==', 'kind', 'path'],
+                   ['in', 'kind_detail'].concat(PATH_IS_REALLY_A_STREET)];
   const prune = node => {
     if (!Array.isArray(node)) return node;
     // indexOf, not a blanket rewrite: without this guard the function also
@@ -1317,8 +1333,11 @@ function hideFootpaths(layers) {
     // touch five layers it has no business touching.
     if (node[0] === 'in' && node[1] === 'kind' && node.indexOf('path') > 1) {
       const vals = node.slice(2).filter(v => v !== 'path');
-      if (!vals.length) return ['==', 'kind', '__none__'];
-      return vals.length === 1 ? ['==', 'kind', vals[0]] : ['in', 'kind'].concat(vals);
+      if (!vals.length) return streets;
+      const others = vals.length === 1
+        ? ['==', 'kind', vals[0]]
+        : ['in', 'kind'].concat(vals);
+      return ['any', others, streets];
     }
     return node.map(prune);
   };
