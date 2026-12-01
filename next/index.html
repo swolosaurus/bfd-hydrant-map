@@ -124,12 +124,19 @@
   #map { position: absolute; inset: 0; }
 
   #basemapState {
-    /* Clears the attribution strip, which goes full width on a phone. */
+    /* A readout left over from the rebuild: which source MapLibre ended up
+       reading tiles from. The "Map on device" row above the map already says
+       that in plainer words, so this stays hidden and surfaces only when the
+       basemap FAILS - the one moment you want to know why the map came up
+       blank. Bottom 34px clears the attribution strip, which goes full width
+       on a phone. */
     position: absolute; left: 10px; bottom: 34px; z-index: 3;
+    display: none;
     font-size: 11px; color: var(--muted);
     background: rgba(13,15,21,.82); border: 1px solid var(--line);
     border-radius: 8px; padding: 5px 9px; pointer-events: none;
   }
+  #basemapState.show { display: block; }
 
   #status {
     padding: 8px 14px; font-size: 12.5px; color: var(--muted);
@@ -470,7 +477,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.2';
+const BUILD = 'next-1.3';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -534,7 +541,12 @@ let persistGranted = false;
 // ── tiny DOM helpers ─────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
 const setStatus = m => { $('status').textContent = m; };
-const setBasemapState = m => { $('basemapState').textContent = 'basemap: ' + m; };
+// Second argument gates visibility: quiet on the happy path, shown on failure.
+const setBasemapState = (m, bad) => {
+  const el = $('basemapState');
+  el.textContent = 'basemap: ' + m;
+  el.classList.toggle('show', !!bad);
+};
 const mb = n => (n / 1048576).toFixed(1) + ' MB';
 
 // ── geo helpers (identical math to the live app) ─────────────────────────────
@@ -1314,8 +1326,34 @@ function hideFootpaths(layers) {
   return layers;
 }
 
+// The fine dotted lines running past Maverick are kind="rail" - the Blue Line,
+// in tunnel under the square. One layer draws every kind of track (roads_rail,
+// dash [0.3,0.75], #a7b1b3) and it makes no distinction between rail you can
+// see and rail forty feet under the street.
+//
+// Measured over this extract: 2,682 rail tile-features, 69.3% of them on the
+// SURFACE - Northeast Corridor, Fitchburg Route, Eastern Route, Dorchester and
+// Needham branches, the freight subdivisions. That is track an engine cannot
+// cross except at a grade crossing, so it stays. What goes is rail nobody can
+// stand on: tunnels (15.5%), plus kind_detail disused and RAZED, which the
+// theme draws today even though the rails were lifted.
+//
+// Legacy filters nest cleanly inside a legacy ["all"], so this wraps rather
+// than rewrites - unlike hideFootpaths, which had to edit its condition in
+// place. To drop rail altogether instead, make the filter ['==','kind','__x__'].
+function hideBuriedRail(layers) {
+  for (const l of layers) {
+    if (l.id !== 'roads_rail' || !l.filter) continue;
+    l.filter = ['all', l.filter,
+                ['!has', 'is_tunnel'],
+                ['!in', 'kind_detail', 'disused', 'RAZED']];
+  }
+  return layers;
+}
+
 // Every tweak we make to the generated theme, in one place and one order.
-const tuneLayers = ls => hideFootpaths(stripSpriteIcons(englishLabels(ls)));
+const tuneLayers = ls =>
+  hideBuriedRail(hideFootpaths(stripSpriteIcons(englishLabels(ls))));
 
 function stripSpriteIcons(layers) {
   for (const l of layers) {
@@ -1386,7 +1424,7 @@ function buildMap() {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
   map.on('error', e => {
     console.warn('maplibre:', e && e.error);
-    setBasemapState('error — see console');
+    setBasemapState('error — see console', true);
   });
 
   map.on('load', () => {
