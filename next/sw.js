@@ -12,7 +12,7 @@
 // Bump this whenever a file in vendor/, fonts/ or sprites/ changes. The page
 // itself does NOT need a bump: navigations are network-first below, so a new
 // index.html lands as soon as there is a signal.
-const CACHE = 'hm-next-v3';
+const CACHE = 'hm-next-v4';
 
 const FONT_RANGES = ['0-255', '256-511', '8192-8447'];
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
@@ -35,6 +35,7 @@ const SHELL = [
   '../boston_boxes.json.gz',
   '../boston_districts.json.gz',
   '../running_cards.json.gz',
+  '../boston_addresses.json.gz',
 ].concat(
   FONT_STACKS.flatMap(s => FONT_RANGES.map(r => `./fonts/${s}/${r}.pbf`)),
 );

@@ -47,11 +47,40 @@
   }
 
   #search { display: flex; gap: 8px; padding: 10px 12px 8px; background: #0d0f15; }
+  #searchWrap { position: relative; flex: 1; min-width: 0; }
   #latlng {
-    flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px;
-    border: 1px solid var(--line); background: #0a0c11; color: var(--text); font-size: 15px;
+    width: 100%; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #0a0c11; color: var(--text);
+    font-size: 16px;   /* 16px or iOS zooms the page on focus */
+    font-family: inherit;
   }
   #latlng::placeholder { color: #5d6472; }
+
+  #suggest {
+    position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30;
+    background: #11141c; border: 1px solid var(--line); border-radius: 10px;
+    max-height: 48vh; overflow-y: auto;
+    box-shadow: 0 14px 34px rgba(0,0,0,.6);
+  }
+  .sg {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .sg:last-child { border-bottom: 0; }
+  .sg:active, .sg.sel { background: #1d2230; }
+  .sg-tag {
+    flex: 0 0 auto; font-size: 10px; font-weight: 800; letter-spacing: .06em;
+    border-radius: 5px; padding: 3px 6px; background: var(--red); color: #fff;
+  }
+  .sg-txt { min-width: 0; }
+  .sg-main {
+    font-size: 14px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sg-sub {
+    font-size: 11.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   button.act {
     border: 0; border-radius: 10px; padding: 10px 14px; font-size: 15px; font-weight: 700;
     background: var(--red); color: #fff;
@@ -235,7 +264,11 @@
   </header>
 
   <div id="search">
-    <input id="latlng" inputmode="decimal" placeholder="lat, lng  —  e.g. 42.3521, -71.0552">
+    <div id="searchWrap">
+      <input id="latlng" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="Address, box #, or street…">
+      <div id="suggest" hidden></div>
+    </div>
     <button class="act ghost" id="goBtn">Go</button>
     <button class="act" id="locBtn">📍</button>
   </div>
@@ -262,7 +295,7 @@
     <div id="basemapState">basemap: starting…</div>
   </div>
 
-  <div id="status">Tap 📍 or enter coordinates.</div>
+  <div id="status">Type an address, a box number or a street — or tap 📍.</div>
   <div id="panel">
     <div id="hydrantList"><div class="empty">No search yet.</div></div>
     <div id="dueList" aria-label="First three due"></div>
@@ -345,6 +378,8 @@ const B = {
                ok: d => Array.isArray(d) && d.length > 0 },
   cards:     { url: '../running_cards.json.gz',    ver: 7,
                ok: d => d && typeof d === 'object' && Object.keys(d).length > 100 },
+  addresses: { url: '../boston_addresses.json.gz', ver: 1,
+               ok: d => Array.isArray(d) && d.length > 50000 },
 };
 
 const RADIUS_FEET = 500;
@@ -1146,18 +1181,183 @@ async function showHydrants(lat, lng) {
     : `No hydrants within ${RADIUS_FEET} ft`);
 }
 
-// ── wiring ───────────────────────────────────────────────────────────────────
+// ── search: addresses, box numbers, cross streets ────────────────────────────
+//
+// This is the offline geocoder. Google's would be a network call, which is the
+// one thing this build is not allowed to need — so the whole of Boston's
+// address file ships instead: 132,079 street addresses from the city's Live
+// SAM layer, 1.5 MB gzipped. Typing an address on a dead phone resolves it.
+//
+// What it does NOT cover is the mutual-aid towns, whose hydrants we hold but
+// whose addresses Boston does not publish. Box numbers and cross streets
+// still work there, because those come from the box bundle.
+
 function parseLatLng(s) {
   const m = String(s).trim().match(/^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
   return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
 }
 
-$('goBtn').addEventListener('click', () => {
-  const ll = parseLatLng($('latlng').value);
-  if (!ll) { setStatus('Enter coordinates as  lat, lng'); return; }
-  showHydrants(ll[0], ll[1]);
+// SAM abbreviates: "100 South Campus Drive" is stored as "100 S Campus Dr".
+// Type it in full and a plain substring match finds nothing. Both the stored
+// address and the query are pushed through the same abbreviations, so it no
+// longer matters which way round either was written.
+const ABBR = {
+  north: 'n', south: 's', east: 'e', west: 'w',
+  northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw',
+  street: 'st', streets: 'st', sts: 'st',
+  avenue: 'ave', av: 'ave', avenues: 'ave',
+  road: 'rd', drive: 'dr', lane: 'ln', place: 'pl', court: 'ct',
+  square: 'sq', boulevard: 'blvd', terrace: 'ter', parkway: 'pkwy',
+  highway: 'hwy', circle: 'cir', turnpike: 'tpke', expressway: 'expy',
+  wharf: 'whf', extension: 'ext', heights: 'hts',
+  // The rest of the suffixes Boston actually uses, counted off the data
+  // rather than guessed: City Hall is "1 City Hall Plz", not Plaza.
+  plaza: 'plz', green: 'grn', crescent: 'cres', circuit: 'cirt',
+};
+// "Saint" deliberately absent: SAM writes Street as "St" too, and folding
+// them together would make every saint match every street.
+
+function norm(s) {
+  return String(s).toLowerCase()
+    .replace(/[.,#]/g, ' ')
+    .trim().split(/\s+/)
+    .map(t => ABBR[t] || t)
+    .join(' ');
+}
+
+// Lowercased haystack per address, built once on the first search. Worth the
+// one-off pass: doing it per keystroke over 132k records is not.
+let _addrKeys = null;
+function addrKeys() {
+  if (!_addrKeys && _bundle.addresses) {
+    _addrKeys = _bundle.addresses.map(r => norm(r.a + ' ' + (r.n || '')));
+  }
+  return _addrKeys;
+}
+
+const MAX_BOX_HITS = 3, MAX_ADDR_HITS = 7;
+
+function findMatches(raw) {
+  const q = norm(raw);
+  if (q.length < 2) return [];
+  const toks = q.split(' ');
+  const out = [];
+
+  // Every token has to start a word, not merely appear somewhere. A plain
+  // substring test let "west" — abbreviated to "w" — match the w in
+  // "broadway", so searching West Broadway offered East Broadway.
+  const hasTokens = padded => toks.every(t => padded.includes(' ' + t));
+
+  // Boxes: by number prefix, or by cross streets. 1,850 records — free.
+  const boxHits = [];
+  for (const b of (_bundle.boxes || [])) {
+    const n = String(b.n).toLowerCase();
+    let rank = -1;
+    if (n.startsWith(q)) rank = 0;
+    else if (hasTokens(' ' + norm(b.l || ''))) rank = 1;
+    if (rank >= 0) boxHits.push({ rank, len: n.length, kind: 'box',
+                                  main: 'BOX ' + b.n, sub: b.l || '', y: b.y, x: b.x });
+  }
+  boxHits.sort((a, b) => a.rank - b.rank || a.len - b.len);
+  out.push(...boxHits.slice(0, MAX_BOX_HITS));
+
+  // Addresses. The first token being a street number is the common case and
+  // the cheapest possible filter, so it gates the scan before any token work.
+  const keys = addrKeys();
+  if (keys) {
+    const numFirst = /^\d/.test(toks[0]) ? toks[0] : null;
+    const hits = [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (numFirst && !k.startsWith(numFirst)) continue;
+      let rank;
+      if (k.startsWith(q)) rank = 0;
+      else if (hasTokens(' ' + k)) rank = 1;
+      else continue;
+      hits.push({ rank, len: k.length, i });
+      if (hits.length > 400) break;          // enough to rank well, cheap to sort
+    }
+    hits.sort((a, b) => a.rank - b.rank || a.len - b.len);
+    for (const h of hits.slice(0, MAX_ADDR_HITS)) {
+      const r = _bundle.addresses[h.i];
+      out.push({ kind: 'addr', main: r.a, sub: r.n || '', y: r.y, x: r.x });
+    }
+  }
+  return out;
+}
+
+let _sugg = [], _suggSel = -1;
+
+function renderSuggest(list) {
+  _sugg = list; _suggSel = -1;
+  const el = $('suggest');
+  if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+  el.innerHTML = list.map((m, i) => `
+    <div class="sg" data-i="${i}">
+      ${m.kind === 'box' ? '<span class="sg-tag">BOX</span>' : ''}
+      <div class="sg-txt">
+        <div class="sg-main">${esc(m.kind === 'box' ? m.main.replace(/^BOX /, '') : m.main)}</div>
+        ${m.sub ? `<div class="sg-sub">${esc(m.sub)}</div>` : ''}
+      </div>
+    </div>`).join('');
+  el.hidden = false;
+}
+
+const closeSuggest = () => { $('suggest').hidden = true; _sugg = []; _suggSel = -1; };
+
+function pick(m) {
+  $('latlng').value = m.kind === 'box' ? m.main : m.main + (m.sub ? ', ' + m.sub : '');
+  closeSuggest();
+  $('latlng').blur();
+  showHydrants(m.y, m.x);
+}
+
+// Debounced so a fast typist does not trigger a scan per character.
+let _suggTimer = null;
+$('latlng').addEventListener('input', () => {
+  clearTimeout(_suggTimer);
+  const v = $('latlng').value;
+  if (parseLatLng(v) || v.trim().length < 2) { closeSuggest(); return; }
+  _suggTimer = setTimeout(() => renderSuggest(findMatches(v)), 140);
 });
-$('latlng').addEventListener('keydown', e => { if (e.key === 'Enter') $('goBtn').click(); });
+
+$('suggest').addEventListener('click', e => {
+  const row = e.target.closest('.sg');
+  if (row) pick(_sugg[Number(row.dataset.i)]);
+});
+
+function runSearch() {
+  const v = $('latlng').value;
+  const ll = parseLatLng(v);
+  if (ll) { closeSuggest(); showHydrants(ll[0], ll[1]); return; }
+  if (v.trim().length < 2) { setStatus('Type an address, a box number or a street.'); return; }
+
+  const list = _sugg.length ? _sugg : findMatches(v);
+  if (!list.length) {
+    closeSuggest();
+    setStatus(_bundle.addresses
+      ? `No match for “${v.trim()}”. Try a box number or cross streets.`
+      : 'Address list still loading…');
+    return;
+  }
+  pick(list[_suggSel >= 0 ? _suggSel : 0]);
+}
+
+$('goBtn').addEventListener('click', runSearch);
+
+$('latlng').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); runSearch(); return; }
+  if (e.key === 'Escape') { closeSuggest(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  if (!_sugg.length) return;
+  e.preventDefault();
+  _suggSel = (_suggSel + (e.key === 'ArrowDown' ? 1 : -1) + _sugg.length) % _sugg.length;
+  [...$('suggest').children].forEach((c, i) => c.classList.toggle('sel', i === _suggSel));
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#searchWrap')) closeSuggest();
+});
 
 $('locBtn').addEventListener('click', () => {
   if (!navigator.geolocation) { setStatus('Geolocation not available'); return; }
@@ -1208,7 +1408,7 @@ $('verTag').textContent = BUILD;
   paintStorageBar();
   buildMap();
   const ok = await ensureHydrants();
-  setStatus(ok ? 'Ready. Tap 📍 or enter coordinates.'
+  setStatus(ok ? 'Ready. Type an address, a box number or a street — or tap 📍.'
                : '⚠️  Hydrant database unavailable.');
 
   // Dispatch data is secondary — it loads behind the hydrants and the chips
@@ -1216,6 +1416,10 @@ $('verTag').textContent = BUILD;
   await Promise.all(['boxes', 'districts', 'cards'].map(ensureBundle));
   paintOverlays();
   if (lastLat != null) paintChips(lastLat, lastLng);
+
+  // The address file is the big one (1.5 MB gz, 8.4 MB parsed), so it comes
+  // last. Box and cross-street search already work without it.
+  await ensureBundle('addresses');
 })();
 
 if ('serviceWorker' in navigator) {
