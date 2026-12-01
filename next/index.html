@@ -470,7 +470,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.1';
+const BUILD = 'next-1.2';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1280,6 +1280,43 @@ const EN_LABEL = ['coalesce', ['get', 'name:en'], ['get', 'name']];
 // against 622 distinct POI kinds in the tiles, so the overwhelming majority
 // of them already resolved to nothing. Dropping the icons keeps every POI
 // text label and costs a sheet that was 94% misses.
+// Sidewalks, footways, crossings, cycleways, steps and tracks all arrive as
+// kind="path" in the roads layer, 15,676 of them in this extract. OSM maps a
+// sidewalk as its own way alongside the street, so a well-surveyed block draws
+// three parallel lines - roadway plus both pavements - and the result reads as
+// a grid of ghost streets competing with the hydrant dots.
+//
+// SIX layers draw them, and the sixth is the one that is easy to miss:
+// roads_other, roads_tunnels_other(_casing), roads_bridges_other(_casing) draw
+// the lines, and roads_labels_minor draws their NAMES. Skip that one and you
+// get floating labels with no line beneath them.
+//
+// Every one of those filters is the legacy form ["in","kind","other","path"],
+// so rather than wrapping (legacy and expression filters do not nest cleanly)
+// we rewrite the condition in place and drop "path" from it, leaving "other"
+// - living streets, busways, bus lanes - alone. roads_pier is keyed on
+// kind_detail=="pier" and is untouched, so piers survive.
+function hideFootpaths(layers) {
+  const prune = node => {
+    if (!Array.isArray(node)) return node;
+    // indexOf, not a blanket rewrite: without this guard the function also
+    // collapses unrelated single-value filters like ["in","kind","beach"] to
+    // ["==","kind","beach"] - harmless, but it makes a diff that claims to
+    // touch five layers it has no business touching.
+    if (node[0] === 'in' && node[1] === 'kind' && node.indexOf('path') > 1) {
+      const vals = node.slice(2).filter(v => v !== 'path');
+      if (!vals.length) return ['==', 'kind', '__none__'];
+      return vals.length === 1 ? ['==', 'kind', vals[0]] : ['in', 'kind'].concat(vals);
+    }
+    return node.map(prune);
+  };
+  for (const l of layers) if (l.filter) l.filter = prune(l.filter);
+  return layers;
+}
+
+// Every tweak we make to the generated theme, in one place and one order.
+const tuneLayers = ls => hideFootpaths(stripSpriteIcons(englishLabels(ls)));
+
 function stripSpriteIcons(layers) {
   for (const l of layers) {
     if (l.type !== 'symbol' || !l.layout) continue;
@@ -1330,8 +1367,8 @@ function basemapStyle() {
     //      bare 'en' and you silently get the no-labels variant: 57 layers,
     //      zero symbol layers, streets with no names, nothing logged.
     //      {lang:'en'} gives 68 layers including the 11 label layers.
-    layers: stripSpriteIcons(englishLabels(protomaps_themes_base.layers(
-      'protomaps', protomaps_themes_base.namedTheme('light'), { lang: 'en' }))),
+    layers: tuneLayers(protomaps_themes_base.layers(
+      'protomaps', protomaps_themes_base.namedTheme('light'), { lang: 'en' })),
   };
 }
 
