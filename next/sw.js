@@ -12,7 +12,7 @@
 // Bump this whenever a file in vendor/, fonts/ or sprites/ changes. The page
 // itself does NOT need a bump: navigations are network-first below, so a new
 // index.html lands as soon as there is a signal.
-const CACHE = 'hm-next-v14';
+const CACHE = 'hm-next-v15';
 
 const FONT_RANGES = ['0-255', '256-511', '8192-8447'];
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];

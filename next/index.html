@@ -477,7 +477,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.4';
+const BUILD = 'next-1.5';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1452,6 +1452,7 @@ function buildMap() {
       ? 'Protomaps · on device' : 'Protomaps · streaming');
 
     map.addSource('districts', { type: 'geojson', data: emptyFC() });
+    map.addSource('district-labels', { type: 'geojson', data: emptyFC() });
     map.addSource('boxes',     { type: 'geojson', data: emptyFC() });
     map.addSource('incident',  { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants',  { type: 'geojson', data: emptyFC() });
@@ -1469,6 +1470,30 @@ function buildMap() {
       // Darkened from #7b88f0: the old indigo was picked against a #1f1f1f
       // earth and washes out on the light theme's #e2dfda.
       paint: { 'line-color': '#3f4bbf', 'line-width': 1.6, 'line-opacity': 0.9 },
+    });
+    map.addLayer({
+      id: 'district-label', type: 'symbol', source: 'district-labels',
+      // Gone before the zoom where you are reading street names off the map.
+      maxzoom: 15,
+      layout: {
+        visibility: 'none',
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Medium'],
+        // Readable at z10, where the whole city fits on a phone screen.
+        'text-size': ['interpolate', ['linear'], ['zoom'], 9, 13, 12, 20, 14, 22],
+        // Every district keeps its label even if two crowd each other right
+        // zoomed out. It still takes part in collision against the basemap,
+        // so a neighbourhood name yields to it rather than the other way up.
+        'text-allow-overlap': true,
+      },
+      paint: {
+        'text-color': '#3f4bbf',
+        'text-halo-color': '#ffffff',
+        'text-halo-width': 2,
+        // Fades out as the buildings and street names arrive, so it is never
+        // sitting on top of the detail you zoomed in to read.
+        'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 1, 14.5, 0],
+      },
     });
 
     map.addLayer({
@@ -1573,8 +1598,51 @@ function applyLayerState() {
   const vis = on => (on ? 'visible' : 'none');
   for (const id of ['box-dot', 'box-num'])
     map.setLayoutProperty(id, 'visibility', vis(layerState.boxes));
-  for (const id of ['district-fill', 'district-line'])
+  for (const id of ['district-fill', 'district-line', 'district-label'])
     map.setLayoutProperty(id, 'visibility', vis(layerState.districts));
+}
+
+// ── district label anchors ───────────────────────────────────────────────────
+//
+// Where does "D3" go? NOT the middle of the polygon. BFD district lines run
+// out across the harbour to the city limit, so the geometric centre of D3 -
+// its pole of inaccessibility, the interior point furthest from any edge -
+// is 11.6 km offshore, past Long Island. Measured, not guessed.
+//
+// The MEDIAN of the district's own alarm boxes lands where the work is: on
+// streets, in the built-up part of the district. Median rather than mean so
+// a handful of boxes out on the islands cannot drag it into the water. All
+// ten in 12 ms, against six seconds for the polygon maths.
+
+const median = a => {
+  const s = [...a].sort((p, q) => p - q);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+// Returns null until the boxes bundle has landed - paintOverlays runs again
+// on every bundle and every map rebuild, so the label fills itself in. The
+// cache is only written once there is a real answer to cache.
+const _anchorCache = new Map();
+function districtAnchor(d) {
+  if (_anchorCache.has(d.d)) return _anchorCache.get(d.d);
+  // Boxes carry their district as a string, districts carry it as a number.
+  const mine = (_bundle.boxes || []).filter(b => String(b.d) === String(d.d));
+  if (!mine.length) return null;
+
+  let lat = median(mine.map(b => b.y)), lng = median(mine.map(b => b.x));
+  // A median can still fall outside a crescent-shaped district. The nearest
+  // box to it is on a street inside the district by construction.
+  if (findDistrict(lat, lng) !== d.d) {
+    let best = mine[0], bd = Infinity;
+    for (const b of mine) {
+      const dx = (b.x - lng) * 0.74, dy = b.y - lat, q = dx * dx + dy * dy;
+      if (q < bd) { bd = q; best = b; }
+    }
+    lat = best.y; lng = best.x;
+  }
+  _anchorCache.set(d.d, [lng, lat]);
+  return _anchorCache.get(d.d);
 }
 
 function paintOverlays() {
@@ -1597,6 +1665,16 @@ function paintOverlays() {
         properties: { d: d.d },
         geometry: { type: 'MultiPolygon', coordinates: d.r.map(ring => [ring]) },
       })),
+    });
+    // One label per district, not one per ring. Handing the polygons straight
+    // to a symbol layer would put a "D3" on each of the harbour islands.
+    map.getSource('district-labels').setData({
+      type: 'FeatureCollection',
+      features: _bundle.districts.reduce((out, d) => {
+        const a = districtAnchor(d);
+        if (a) out.push(pt(a[0], a[1], { label: 'D' + d.d }));
+        return out;
+      }, []),
     });
   }
 }
