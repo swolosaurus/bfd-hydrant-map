@@ -49,12 +49,29 @@
   #search { display: flex; gap: 8px; padding: 10px 12px 8px; background: #0d0f15; }
   #searchWrap { position: relative; flex: 1; min-width: 0; }
   #latlng {
-    width: 100%; padding: 10px 12px; border-radius: 10px;
+    width: 100%; border-radius: 10px;
+    /* Right padding clears the X so a long address does not run under it. */
+    padding: 10px 40px 10px 12px;
     border: 1px solid var(--line); background: #0a0c11; color: var(--text);
     font-size: 16px;   /* 16px or iOS zooms the page on focus */
     font-family: inherit;
   }
   #latlng::placeholder { color: #5d6472; }
+
+  /* Clear button. Hidden while the field is empty so it never competes with
+     the placeholder. 30px circle inside a ~40px field - small enough to look
+     native, big enough to hit with a thumb in a glove. */
+  #clrBtn {
+    position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+    z-index: 2; width: 30px; height: 30px; padding: 0;
+    display: none; align-items: center; justify-content: center;
+    border: 0; border-radius: 50%;
+    background: #272c38; color: #aeb6c6;
+    font: 600 17px/1 -apple-system, system-ui, sans-serif;
+    cursor: pointer;
+  }
+  #clrBtn.show { display: flex; }
+  #clrBtn:active { background: #3a4252; color: #fff; }
 
   #suggest {
     position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30;
@@ -360,6 +377,7 @@
     <div id="searchWrap">
       <input id="latlng" autocomplete="off" autocapitalize="off" spellcheck="false"
              placeholder="Address, box #, or street…">
+      <button type="button" id="clrBtn" aria-label="Clear address">&times;</button>
       <div id="suggest" hidden></div>
     </div>
     <button class="act ghost" id="goBtn">Go</button>
@@ -452,7 +470,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.0';
+const BUILD = 'next-1.1';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1760,9 +1778,28 @@ function renderSuggest(list) {
 
 const closeSuggest = () => { $('suggest').hidden = true; _sugg = []; _suggSel = -1; };
 
+// The X in the address bar. It clears the TEXT only - hydrants already on the
+// map stay where they are. That is what a native search field does, and it is
+// what you want when the address was simply mistyped: the previous result is
+// still better than nothing while you retype.
+const syncClear = () => $('clrBtn').classList.toggle('show', $('latlng').value !== '');
+
+function clearAddress() {
+  $('latlng').value = '';
+  closeSuggest();
+  syncClear();
+  // focus(), not blur() - keeps the phone keyboard up for the retype, which is
+  // the whole point of reaching for the X rather than backspacing.
+  $('latlng').focus();
+}
+
+$('clrBtn').addEventListener('click', clearAddress);
+syncClear();   // the field can be non-empty on a reload
+
 function pick(m) {
   $('latlng').value = m.kind === 'box' ? m.main : m.main + (m.sub ? ', ' + m.sub : '');
   closeSuggest();
+  syncClear();
   $('latlng').blur();
   showHydrants(m.y, m.x);
 }
@@ -1771,6 +1808,7 @@ function pick(m) {
 let _suggTimer = null;
 $('latlng').addEventListener('input', () => {
   clearTimeout(_suggTimer);
+  syncClear();
   const v = $('latlng').value;
   if (parseLatLng(v) || v.trim().length < 2) { closeSuggest(); return; }
   _suggTimer = setTimeout(() => renderSuggest(findMatches(v)), 140);
@@ -1802,7 +1840,12 @@ $('goBtn').addEventListener('click', runSearch);
 
 $('latlng').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); runSearch(); return; }
-  if (e.key === 'Escape') { closeSuggest(); return; }
+  // Escape dismisses the suggestion list if it is open, and clears the field
+  // if it is not - the usual two-stage behaviour of a search box.
+  if (e.key === 'Escape') {
+    if ($('suggest').hidden) clearAddress(); else closeSuggest();
+    return;
+  }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   if (!_sugg.length) return;
   e.preventDefault();
