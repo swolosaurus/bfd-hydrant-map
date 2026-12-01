@@ -436,7 +436,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.7';
+const BUILD = 'next-0.8';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1830,8 +1830,24 @@ $('verTag').textContent = BUILD;
 
 if ('serviceWorker' in navigator) {
   addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js', { scope: './' })
+    // updateViaCache:'none' keeps sw.js itself off the HTTP cache, and the
+    // explicit update() asks on every load rather than waiting out max-age.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then(reg => reg.update().catch(() => {}))
       .catch(e => console.warn('sw register failed', e));
+
+    // A new worker calls skipWaiting + clients.claim, which takes over this
+    // page - but the HTML already on screen is still the old build. Reload
+    // once so a new version is never left half-applied. Guarded twice: only
+    // when a worker was already in charge (so a first visit does not reload),
+    // and only once per page (so it cannot loop).
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
   });
 }
 </script>

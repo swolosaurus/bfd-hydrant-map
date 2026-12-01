@@ -12,7 +12,7 @@
 // Bump this whenever a file in vendor/, fonts/ or sprites/ changes. The page
 // itself does NOT need a bump: navigations are network-first below, so a new
 // index.html lands as soon as there is a signal.
-const CACHE = 'hm-next-v7';
+const CACHE = 'hm-next-v8';
 
 const FONT_RANGES = ['0-255', '256-511', '8192-8447'];
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic'];
@@ -79,7 +79,13 @@ self.addEventListener('fetch', e => {
     // Offline, the cached shell is still there one line down.
     if (req.mode === 'navigate') {
       try {
-        const fresh = await fetch(req);
+        // cache: 'reload' is the whole point. A plain fetch(req) is still
+        // allowed to come out of the BROWSER's own HTTP cache, and GitHub
+        // Pages serves this page with Cache-Control: max-age=600 - so for ten
+        // minutes after a deploy the worker would hand back the previous
+        // build and reloading could not fix it. This forces the request past
+        // the HTTP cache to the network every time.
+        const fresh = await fetch(req.url, { cache: 'reload', credentials: 'same-origin' });
         if (fresh.ok && fresh.type === 'basic') {
           const c = await caches.open(CACHE);
           c.put(req, fresh.clone()).catch(() => {});
