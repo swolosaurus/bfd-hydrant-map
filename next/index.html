@@ -452,7 +452,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.9';
+const BUILD = 'next-1.0';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1255,6 +1255,25 @@ async function removeBasemap() {
 // a name gets a flat one. address_label reads addr_housenumber, not a name,
 // and is left alone — hence the test rather than a blanket override.
 const EN_LABEL = ['coalesce', ['get', 'name:en'], ['get', 'name']];
+
+// Only two generated layers ask for sprite images: `pois` (icon-image is the
+// raw `kind` value) and `places_locality` (a `townspot` dot below z8, which
+// this extract never shows since we open at z12). The sprite holds 53 icons
+// against 622 distinct POI kinds in the tiles, so the overwhelming majority
+// of them already resolved to nothing. Dropping the icons keeps every POI
+// text label and costs a sheet that was 94% misses.
+function stripSpriteIcons(layers) {
+  for (const l of layers) {
+    if (l.type !== 'symbol' || !l.layout) continue;
+    delete l.layout['icon-image'];
+    delete l.layout['icon-size'];
+    delete l.layout['icon-anchor'];
+    delete l.layout['icon-offset'];
+    delete l.layout['icon-optional'];
+    delete l.layout['icon-allow-overlap'];
+  }
+  return layers;
+}
 function englishLabels(layers) {
   for (const l of layers) {
     if (l.type !== 'symbol' || !l.layout) continue;
@@ -1271,7 +1290,13 @@ function basemapStyle() {
     // On a CDN they are a silent offline failure: streets render, every name
     // disappears, and nothing is logged.
     glyphs: HERE + 'fonts/{fontstack}/{range}.pbf',
-    sprite: HERE + 'sprites/dark',
+    // No sprite. sprites/dark.png bakes each icon onto an OPAQUE near-black
+    // 19x19 tile (sampled: #202623 / #282422 / #202228 at alpha 255), so on
+    // the light theme every POI would be a black square with a glyph in it.
+    // stripSpriteIcons() below removes the two layers that want icons, which
+    // is why declaring no sprite here produces no missing-image warnings.
+    // To restore icons: drop light.json/light.png/light@2x.* into sprites/,
+    // put `sprite: HERE + 'sprites/light',` back, and delete stripSpriteIcons.
     sources: {
       protomaps: {
         type: 'vector',
@@ -1287,8 +1312,8 @@ function basemapStyle() {
     //      bare 'en' and you silently get the no-labels variant: 57 layers,
     //      zero symbol layers, streets with no names, nothing logged.
     //      {lang:'en'} gives 68 layers including the 11 label layers.
-    layers: englishLabels(protomaps_themes_base.layers(
-      'protomaps', protomaps_themes_base.namedTheme('dark'), { lang: 'en' })),
+    layers: stripSpriteIcons(englishLabels(protomaps_themes_base.layers(
+      'protomaps', protomaps_themes_base.namedTheme('light'), { lang: 'en' }))),
   };
 }
 
@@ -1329,7 +1354,9 @@ function buildMap() {
     map.addLayer({
       id: 'district-line', type: 'line', source: 'districts',
       layout: { visibility: 'none', 'line-join': 'round' },
-      paint: { 'line-color': '#7b88f0', 'line-width': 1.6, 'line-opacity': 0.85 },
+      // Darkened from #7b88f0: the old indigo was picked against a #1f1f1f
+      // earth and washes out on the light theme's #e2dfda.
+      paint: { 'line-color': '#3f4bbf', 'line-width': 1.6, 'line-opacity': 0.9 },
     });
 
     map.addLayer({
@@ -1337,9 +1364,11 @@ function buildMap() {
       minzoom: 13,
       paint: {
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 2.5, 16, 5, 20, 8],
-        'circle-color': '#e8eaed',
+        // Inverted for the light theme. #e8eaed fill on #e2dfda earth was a
+        // 3% contrast ratio - the dot was effectively just its own ring.
+        'circle-color': '#11131a',
         'circle-stroke-width': 1.5,
-        'circle-stroke-color': '#11131a',
+        'circle-stroke-color': '#ffffff',
       },
     });
     map.addLayer({
@@ -1353,8 +1382,9 @@ function buildMap() {
         'text-anchor': 'top',
       },
       paint: {
-        'text-color': '#e8eaed',
-        'text-halo-color': '#11131a',
+        // Inverted with the dot above: dark glyphs, light halo.
+        'text-color': '#11131a',
+        'text-halo-color': '#ffffff',
         'text-halo-width': 1.4,
       },
     });
