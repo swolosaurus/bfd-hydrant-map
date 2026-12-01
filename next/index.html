@@ -227,10 +227,21 @@
   #coverChip.show  { display: inline-block; background: #FFA000;
                      border-color: #FFA000; color: #111; }
 
-  /* Your company, wherever it appears in the first-due list. */
-  #dueList .my-unit { background: #fff; color: #111; padding: 1px 5px;
-                      border-radius: 3px; font-weight: 800;
-                      box-shadow: 0 0 0 1px rgba(255,255,255,.4); }
+  /* Your company, wherever it turns up - the first-due list AND the full
+     card. Covering moves read "E09>E10": you on the left, the house you move
+     into on the right. Filled = YOU are moving. Outlined = someone is moving
+     into YOUR house. The ID prefix is load-bearing: it has to outrank
+     `.due.eng span`, which would otherwise colour the text red inside the
+     white chip. */
+  #dueList .my-unit, #cardBody .my-unit {
+    background: #fff; color: #111; padding: 1px 5px;
+    border-radius: 3px; font-weight: 800;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.4);
+  }
+  #dueList .my-unit.dest, #cardBody .my-unit.dest {
+    background: transparent; color: #fff;
+    box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.85);
+  }
 
   /* Unit modal - full-screen, category tabs over a grid of companies. */
   #unitModal { position: fixed; inset: 0; background: rgba(0,0,0,.93);
@@ -425,7 +436,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-0.6';
+const BUILD = 'next-0.7';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -689,7 +700,7 @@ const ALARM_ORDER = ['1ST','SS','2ND','3RD','4TH','5TH','6TH','7TH','8TH','9TH',
 function dueRow(label, arr, cls) {
   if (!arr || !arr.length) return '';
   return `<div class="due ${cls}"><b>${label}</b><div>` +
-         arr.map(x => `<span>${esc(x)}</span>`).join(' ') + '</div></div>';
+         arr.map(x => `<span>${markMyUnit(x)}</span>`).join(' ') + '</div></div>';
 }
 
 function alarmBlocks(rows, keys) {
@@ -768,29 +779,19 @@ function renderDueList(card) {
     .filter(Boolean);
   if (!rows.length) { el.classList.remove('show'); el.innerHTML = ''; return; }
 
-  // Wrap any token that is YOUR company in a highlight span. Tokens are
-  // space-separated inside a cell ("E18 E16 E52-RIT"), so split, match on the
-  // normalised code, and rejoin - the text still reads exactly as printed.
-  const hl = (arr, cellCat) => (arr || []).map(cell =>
-    String(cell).split(/\s+/).map(tok =>
-      (_selectedUnit && _selectedUnit.cat === cellCat &&
-       normalizeUnit(tok) === _selectedUnit.code)
-        ? `<span class="my-unit">${esc(tok)}</span>`
-        : esc(tok)
-    ).join(' ')
-  ).join(' ');
-
-  const line = (arr, cls, cellCat) => (arr && arr.length)
-    ? `<div class="${cls}">${hl(arr, cellCat)}</div>`
+  // Same marker the full card uses, so the two never disagree about where
+  // you are. See markMyUnit for why cell category is not part of the test.
+  const line = (arr, cls) => (arr && arr.length)
+    ? `<div class="${cls}">${arr.map(markMyUnit).join(' ')}</div>`
     : `<div class="due-empty">—</div>`;
 
   el.innerHTML = rows.map(r => `
     <div class="alarm-block">
       <div class="due-tag">${esc(r.alarm)}</div>
-      ${line(r.engine,  'due-eng', 'engine')}
-      ${line(r.ladder,  'due-lad', 'ladder')}
-      ${line(r.special, 'due-spc', 'special')}
-      ${line(r.chief,   'due-chf', 'chief')}
+      ${line(r.engine,  'due-eng')}
+      ${line(r.ladder,  'due-lad')}
+      ${line(r.special, 'due-spc')}
+      ${line(r.chief,   'due-chf')}
     </div>`).join('');
   el.classList.add('show');
 }
@@ -952,6 +953,34 @@ function _coverFor(card, unit) {
   return null;
 }
 
+// Mark your company inside one cell of a card, returning escaped HTML.
+//
+// Two shapes turn up. A plain token ("E09", "E52-RIT") is a company due to
+// respond. A pair ("E09>E10") is a covering move: SOURCE>DESTINATION, the
+// left one relocating into the right one's quarters. Both sides are worth
+// knowing and they mean opposite things, so they are marked differently -
+// filled when you are the one moving, outlined when someone is moving into
+// your house. Across the bundle E9 is a source 2,401 times and a destination
+// 2,433 times, so neither case is an edge case.
+//
+// Deliberately NOT filtered by cell category, which is where the live app
+// draws the line. Engine tokens sit inside ladder cells 1,800 times across
+// the 1,989 cards, so a category-strict match quietly drops real
+// appearances. Only an engine token can normalise to "E9", so dropping the
+// category test cannot produce a wrong hit - it can only find more.
+function markMyUnit(cellText) {
+  const mine = _selectedUnit && _selectedUnit.code;
+  return String(cellText).split(/\s+/).map(tok => {
+    if (!mine) return esc(tok);
+    if (normalizeUnit(tok) === mine) return `<span class="my-unit">${esc(tok)}</span>`;
+    const p = tok.split('>');
+    if (p.length === 2) {
+      if (normalizeUnit(p[0]) === mine) return `<span class="my-unit">${esc(tok)}</span>`;
+      if (normalizeUnit(p[1]) === mine) return `<span class="my-unit dest">${esc(tok)}</span>`;
+    }
+    return esc(tok);
+  }).join(' ');
+}
 // Refresh all three chips against whatever box is showing.
 function updateUnitPickerLabel() {
   const btn = $('unitPicker'), label = $('unitPickerLabel');
