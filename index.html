@@ -436,23 +436,59 @@
     #unit-tabs button[data-cat=special] { background: #4FC3F7; }
     #unit-tabs button[data-cat=chief]   { background: #FFFFFF; }
     #unit-tabs button.active { opacity: 1; }
+    /* Square cells that grow with the screen.
+
+       Two separate things made these render as tall bars on a wide window.
+       The grid is flex:1 inside the sheet, its rows are auto, and the
+       default align-content is stretch - so every spare pixel of sheet
+       height was handed to the two rows that existed, hundreds of pixels
+       each on a desktop. align-content:start stops that; aspect-ratio:1
+       then fixes the shape.
+
+       They were also small and too many: the column floor was a hardcoded
+       64px, so a 1900px window packed in 26 columns. The floor now scales
+       with the viewport - 76px on a phone (4 across; 76 is what HAZMT1
+       needs at this font, the longest code in UNIT_ALLOWLIST even though
+       today's cards never use it), rising to 124px on a desktop (14
+       across). The floor never exceeds the 1fr share, so the cells stay
+       flush to both edges at every width.
+
+       grid-auto-rows:min-content is load-bearing, not tidying. Left at
+       auto, Chrome sized these rows to 66px while the cells were 81.75px
+       - measured - so every cell bled 8px into the row below it and the
+       columns rendered as unbroken strips. min-content is what makes the
+       row take the height aspect-ratio transferred from the column. */
     #unit-grid {
       flex: 1;
       overflow-y: auto;
       padding: 6px 12px 20px;
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(clamp(76px, 10vw, 124px), 1fr));
       gap: 8px;
+      align-content: start;
+      grid-auto-rows: min-content;
+      /* Keeps aspect-ratio authoritative. With the rows at
+         min-content the default stretch happens to agree with it, but start
+         means the square never depends on that agreement. */
+      align-items: start;
     }
     .unit-cell {
       background: #1c1c1e;
       border: 1px solid var(--border);
       color: var(--fg);
-      padding: 14px 6px;
+      aspect-ratio: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
       border-radius: 6px;
       text-align: center;
       font-weight: 700;
-      font-size: 14px;
+      /* Was a flat 14px. A tad bigger on a phone, and it keeps pace with
+         the cell as the squares grow. */
+      font-size: clamp(15px, 1.5vw, 22px);
+      line-height: 1.1;
+      overflow: hidden;
       cursor: pointer;
     }
     .unit-cell:active { background: #2a2a2c; }
@@ -2812,7 +2848,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v83';
+  const ver = 'v84';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
