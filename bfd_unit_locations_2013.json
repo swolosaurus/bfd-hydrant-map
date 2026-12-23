@@ -5,7 +5,6 @@
  "_districts": "Current BFD has 10 districts (1,3,4,6,7,8,9,10,11,12) per Boston GIS layer 3. The 2013 sheet lists 9 - D10 postdates it. District GROUPINGS in the sheet are therefore unreliable; unit->house addresses are not. D10's three houses and its chief's quarters (E55, 5115 Washington St) confirmed by the user 2026-12-23.",
  "_open": [
   "MCP/MCT '59 Fenway' - in the sheet, not in the BFD GIS layer. SAM geocode only.",
-  "BFD GIS carries one extra point, 'AIR SUPPLY UNIT', with no address, at 42.33132,-71.06963. Not in the sheet.",
   "D9 resolved by inference to 746 Centre St - see its note. Confirm before operational use."
  ],
  "units": [
@@ -823,6 +822,18 @@
     }
    ],
    "quarters_confirmed": true
+  },
+  {
+   "unit": "HQ",
+   "sheet_address": null,
+   "neighborhood": "Roxbury",
+   "zip": "02118",
+   "address": "115 Southampton St",
+   "y": 42.33132,
+   "x": -71.06963,
+   "source": "bfd_gis",
+   "quarters_confirmed": true,
+   "note": "BFD headquarters. Carried in Boston GIS layer 2 as 'AIR SUPPLY UNIT' with no address; the user identified it as HQ (2026-12-23). The layer's point reverse-geocodes to 46 m from 115 Southampton St in SAM, which confirms it. Absent from the 2013 sheet, which lists companies rather than facilities."
   }
  ],
  "_notes": [
