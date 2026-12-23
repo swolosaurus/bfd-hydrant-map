@@ -2446,7 +2446,7 @@ function renderStations() {
                 strokeColor: '#ffffff', strokeWeight: 1.5 },
       }));
     }
-    stationMarkers.push(new google.maps.Marker({
+    const marker = new google.maps.Marker({
       position: pos, map, clickable: false, zIndex: 19,
       title: `${st.u.join(' ')} — ${st.a}`,
       icon: {
@@ -2468,7 +2468,15 @@ function renderStations() {
         // contrast against a light basemap.
         color: isMine ? '#b3202e' : '#1f232b',
       },
-    }));
+    });
+    // The text and the mine flag are stashed on the marker because
+    // applyStationZoom blanks label.text to hide a label. Reading the text
+    // back off the label would mean reading the blank: the first cut did
+    // exactly that, so any house hidden at the opening zoom of 13 could
+    // never get its label back at any zoom.
+    marker.set('stationLabel', st.u.join(' '));
+    marker.set('stationMine', isMine);
+    stationMarkers.push(marker);
   }
   applyStationZoom();
 }
@@ -2478,14 +2486,13 @@ function renderStations() {
 function applyStationZoom() {
   if (!map || !stationMarkers.length) return;
   const z = map.getZoom();
-  const mine = _selectedUnit && _selectedUnit.code;
   for (const m of stationMarkers) {
     m.setVisible(z >= STATION_MIN_ZOOM);
-    const lbl = m.getLabel();
-    if (!lbl) continue;
-    const isMine = !!(mine && lbl.text.split(' ').includes(mine));
-    const show = z >= (isMine ? STATION_MINE_LABEL_ZOOM : STATION_LABEL_ZOOM);
-    m.setLabel({ ...lbl, text: show ? lbl.text : ' ' });
+    const full = m.get('stationLabel');
+    if (!full) continue;                      // the gold disc carries no label
+    const show = z >= (m.get('stationMine') ? STATION_MINE_LABEL_ZOOM
+                                            : STATION_LABEL_ZOOM);
+    m.setLabel({ ...m.getLabel(), text: show ? full : ' ' });
   }
 }
 
@@ -2981,7 +2988,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v86';
+  const ver = 'v87';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
