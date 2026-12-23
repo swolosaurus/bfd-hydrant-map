@@ -808,6 +808,7 @@ const mapReady      = () => !!map;
 let _booted = false;
 let hydrantMarkers   = [];
 let boxMarkers       = [];
+let stationMarkers   = [];
 let hydrantsData     = [];
 let buildingPolygons = [];
 let lastLat = null, lastLng = null, lastAddr = '';
@@ -2045,6 +2046,7 @@ function setSelectedUnit(unit) {
   // Re-render due list to refresh the highlight.
   const card = (_runningCards && _cardBox) ? _runningCards[_cardBox] : null;
   renderDueList(card || null);
+  renderStations();   // and so does your own firehouse
 }
 
 // ── Modal show/hide + render ──
@@ -2359,6 +2361,129 @@ function hideLoad()     { document.getElementById('loading').classList.remove('s
 //  GOOGLE MAPS INIT
 // ─────────────────────────────────────────────
 // The Google Maps half of the bootstrap. Only runs when the API loaded.
+// ── BFD firehouses ───────────────────────────────────────────────────────────
+//
+// 35 houses, 77 units. Inlined rather than bundled: at 2.3 KB this is smaller
+// than the machinery a bundle would need, and firehouses do not move between
+// releases. Kept byte-identical to the copy in next/index.html.
+//
+// Coordinates are Boston's own - gisportal.boston.gov PublicSafety/OpenData
+// layer 2 "Fire Departments", the same service the hydrants come from - with
+// two houses geocoded from SAM where that layer has no point. Provenance and
+// the open caveats are in bfd_unit_locations_2013.json.
+const BFD_STATIONS = [
+  {y:42.33497,x:-71.03715,u:["E2","L19"],a:"700 East 4th Street"},
+  {y:42.33987,x:-71.0686,u:["E3","H2"],a:"618 Harrison Ave"},
+  {y:42.36084,x:-71.06568,u:["E4","L24","D3"],a:"200 Cambridge St"},
+  {y:42.37912,x:-71.03024,u:["E5","D1"],a:"360 Saratoga St"},
+  {y:42.34892,x:-71.07099,u:["E7","L17","D4"],a:"200 Columbus Ave"},
+  {y:42.36578,x:-71.05314,u:["E8","L1"],a:"382 Hanover St"},
+  {y:42.36805,x:-71.03872,u:["E9","L2"],a:"241 Sumner St"},
+  {y:42.35509,x:-71.053,u:["E10","TL3","R1","Div1","H8"],a:"125 Purchase St"},
+  {y:42.32884,x:-71.08234,u:["E14","L4"],a:"174 Dudley St"},
+  {y:42.27826,x:-71.07879,u:["E16","D8"],a:"9 Gallivan Blvd"},
+  {y:42.30773,x:-71.0616,u:["E17","L7","D7"],a:"7 Parish St"},
+  {y:42.2865,x:-71.06385,u:["E18","L6"],a:"1884 Dorchester Av"},
+  {y:42.28859,x:-71.04785,u:["E20"],a:"301 Neponset Ave"},
+  {y:42.31832,x:-71.06321,u:["E21"],a:"641 Columbia Rd"},
+  {y:42.34045,x:-71.07754,u:["E22","W25","HAZMT1"],a:"700 Tremont St"},
+  {y:42.30749,x:-71.08224,u:["E24","L23"],a:"36 Washington St, Grove Hall"},
+  {y:42.31058,x:-71.1144,u:["E28","TL10","Div2","D9"],a:"746 Centre St"},
+  {y:42.34269,x:-71.15342,u:["E29","L11","D11"],a:"138 Chestnut Hill Ave"},
+  {y:42.28402,x:-71.15654,u:["E30","L25"],a:"1940 Centre St"},
+  {y:42.38383,x:-71.07159,u:["E32","L9"],a:"525 Main St"},
+  {y:42.34812,x:-71.08556,u:["E33","L15"],a:"941 Boylston St"},
+  {y:42.33718,x:-71.09606,u:["E37","L26"],a:"560 Huntington Ave"},
+  {y:42.33959,x:-71.05048,u:["E39","L18","D6","H7"],a:"270 D St"},
+  {y:42.35381,x:-71.13612,u:["E41","L14"],a:"460 Cambridge St"},
+  {y:42.31839,x:-71.09775,u:["E42","R2"],a:"1870 Columbus Ave"},
+  {y:42.25514,x:-71.11985,u:["E48","L28"],a:"60 Fairmount Ave"},
+  {y:42.23679,x:-71.13124,u:["E49"],a:"205 Neponset Valley Pkwy"},
+  {y:42.37424,x:-71.06113,u:["E50"],a:"34 Winthrop St"},
+  {y:42.35128,x:-71.16816,u:["E51"],a:"425 Faneuil St, Oak Sq"},
+  {y:42.2909,x:-71.0897,u:["E52","L29"],a:"975 Blue Hill Ave"},
+  {y:42.27902,x:-71.1175,u:["E53","L16","D12"],a:"945 Canterbury St"},
+  {y:42.26398,x:-71.15485,u:["E55","D10"],a:"5115 Washington St"},
+  {y:42.38775,x:-71.00419,u:["E56","L21"],a:"1 Ashley St"},
+  {y:42.34416,x:-71.09131,u:["MCP","MCT"],a:"59 Fenway"},
+  {y:42.36664,x:-71.04966,u:["MU"],a:"50 Battery Wharf"},
+];
+// A Maltese cross of radius r, centred on the origin, as an SVG path. Google
+// Maps takes this straight as a Symbol's icon.path and multiplies it by
+// scale, so radius 1 here means scale is the half-width in pixels.
+function maltesePath(r) {
+  const A = r * 0.62, B = r, C = r * 0.58;   // C < B is what notches each arm
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, s = Math.sin(a), c = Math.cos(a);
+    const rot = (x, y) => [(x * c - y * s).toFixed(3), (x * s + y * c).toFixed(3)];
+    out.push(`M0,0L${rot(-A,-B)}L${rot(0,-C)}L${rot(A,-B)}Z`);
+  }
+  return out.join('');
+}
+
+// Zoom gates. Crosses from z11, labels from z15 - except your own house,
+// which is labelled from z13 so you can find it without hunting.
+const STATION_MIN_ZOOM = 11, STATION_LABEL_ZOOM = 15, STATION_MINE_LABEL_ZOOM = 13;
+
+function renderStations() {
+  if (!map || typeof google === 'undefined' || !google.maps) return;
+  stationMarkers.forEach(m => m.setMap(null));
+  stationMarkers = [];
+
+  const mine = _selectedUnit && _selectedUnit.code;
+  for (const st of BFD_STATIONS) {
+    const isMine = !!(mine && st.u.includes(mine));
+    const pos = { lat: st.y, lng: st.x };
+
+    // Your own house sits on a gold disc. A second shade of red would just
+    // read as a hydrant, and the dark basemap swallows anything unlit.
+    if (isMine) {
+      stationMarkers.push(new google.maps.Marker({
+        position: pos, map, clickable: false, zIndex: 18,
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 13,
+                fillColor: '#f2b134', fillOpacity: 1,
+                strokeColor: '#ffffff', strokeWeight: 1.5 },
+      }));
+    }
+    stationMarkers.push(new google.maps.Marker({
+      position: pos, map, clickable: false, zIndex: 19,
+      title: `${st.u.join(' ')} — ${st.a}`,
+      icon: {
+        path: maltesePath(1),
+        scale: isMine ? 7 : 9,
+        // Brighter than /next/'s #b3202e: this basemap is a dark navy and
+        // the darker red disappears into it.
+        fillColor: '#d12b3a', fillOpacity: 1,
+        strokeColor: '#ffffff', strokeWeight: isMine ? 1 : 1.4,
+        labelOrigin: new google.maps.Point(0, isMine ? 2.6 : 2.1),
+      },
+      label: {
+        text: st.u.join(' '),
+        fontSize: '10px', fontWeight: '700',
+        color: isMine ? '#f2b134' : '#e8eaed',
+      },
+    }));
+  }
+  applyStationZoom();
+}
+
+// Google Maps has no zoom expressions, so visibility is driven by hand off
+// the zoom_changed event rather than baked into the symbol.
+function applyStationZoom() {
+  if (!map || !stationMarkers.length) return;
+  const z = map.getZoom();
+  const mine = _selectedUnit && _selectedUnit.code;
+  for (const m of stationMarkers) {
+    m.setVisible(z >= STATION_MIN_ZOOM);
+    const lbl = m.getLabel();
+    if (!lbl) continue;
+    const isMine = !!(mine && lbl.text.split(' ').includes(mine));
+    const show = z >= (isMine ? STATION_MINE_LABEL_ZOOM : STATION_LABEL_ZOOM);
+    m.setLabel({ ...lbl, text: show ? lbl.text : ' ' });
+  }
+}
+
 function initMapLayer() {
   geocoder = new google.maps.Geocoder();
   infoWindow = new google.maps.InfoWindow();
@@ -2394,6 +2519,9 @@ function initMapLayer() {
       { featureType:'transit',               stylers:[{visibility:'off'}] },
     ],
   });
+
+  map.addListener('zoom_changed', applyStationZoom);
+  renderStations();
 }
 
 // Everything below is map-independent and MUST run even with no signal.
@@ -2848,7 +2976,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v84';
+  const ver = 'v85';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
