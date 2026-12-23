@@ -512,7 +512,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.7';
+const BUILD = 'next-1.8';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -630,19 +630,41 @@ function maltesePath(r) {
   return out.join('');
 }
 
-// Canvas -> ImageData for map.addImage. pixelRatio 2 keeps it crisp on a phone.
-function stationIcon(fill, stroke) {
-  const S = 44, P = new Path2D(maltesePath(S / 2 - 3));
+// Canvas -> ImageData for map.addImage. pixelRatio 2 keeps it crisp on a
+// phone, which also means the icon draws at HALF the canvas size in CSS
+// pixels - a 64 px canvas is 32 px on screen at icon-size 1. Sizing the
+// canvas without accounting for that is how the first cut came out as an
+// 11 px smudge indistinguishable from an alarm-box dot.
+const STATION_PX = 64;
+
+function stationIcon({ fill, ring }) {
+  const S = STATION_PX;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
   g.translate(S / 2, S / 2);
+
+  // Your own house sits on a filled disc so it reads at a glance without
+  // recolouring the cross - a second red would just look like a hydrant.
+  if (ring) {
+    g.beginPath();
+    g.arc(0, 0, S / 2 - 2, 0, Math.PI * 2);
+    g.fillStyle = ring;
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+  }
+
+  const P = new Path2D(maltesePath(S / 2 - (ring ? 10 : 5)));
   g.fillStyle = fill;
-  g.strokeStyle = stroke;
-  g.lineWidth = 2.5;
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = ring ? 1.5 : 3;
   g.lineJoin = 'round';
-  g.fill(P);
+  // Stroke first, fill over it: a centred stroke otherwise eats half the
+  // fill and the cross reads as a hollow asterisk at small sizes.
   g.stroke(P);
+  g.fill(P);
   return g.getImageData(0, 0, S, S);
 }
 const FORCE_REMOTE = /[?&]remote=1/.test(location.search);  // for testing
@@ -1617,16 +1639,20 @@ function buildMap() {
 
     // Firehouses. Decorative furniture, so they sit below the boxes and
     // hydrants and never take a click.
-    map.addImage('station', stationIcon('#1a1d26', '#ffffff'), { pixelRatio: 2 });
-    map.addImage('station-mine', stationIcon('#c8102e', '#ffffff'), { pixelRatio: 2 });
+    // Fire red, not the boxes' near-black: at rest the map is already peppered
+    // with black box dots and a dark cross vanished into them.
+    map.addImage('station', stationIcon({ fill: '#b3202e' }), { pixelRatio: 2 });
+    map.addImage('station-mine', stationIcon({ fill: '#b3202e', ring: '#f2b134' }),
+                 { pixelRatio: 2 });
     map.addLayer({
       id: 'station-badge', type: 'symbol', source: 'stations',
       layout: {
         'icon-image': ['case', ['get', 'mine'], 'station-mine', 'station'],
-        // Half size at z11 where the whole city fits, full by z15.
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.26, 15, 0.5, 19, 0.7],
+        // 32 CSS px at size 1 (see STATION_PX). ~11 px at the city-wide view,
+        // ~22 px once you are reading streets, 32 px up close.
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.34, 14, 0.7, 18, 1],
         'icon-allow-overlap': true,
-        // Your own house keeps its label from z13; the rest wait until z15.5
+        // Your own house keeps its label from z14.5; the rest wait until z15.5
         // so a city-wide view is 35 crosses and no text.
         'text-field': ['get', 'label'],
         'text-font': ['Noto Sans Medium'],
@@ -1642,7 +1668,7 @@ function buildMap() {
         'text-halo-color': '#ffffff',
         'text-halo-width': 1.6,
         'text-opacity': ['interpolate', ['linear'], ['zoom'],
-                         13, ['case', ['get', 'mine'], 1, 0],
+                         14.5, ['case', ['get', 'mine'], 1, 0],
                          15.5, 1],
       },
     });
