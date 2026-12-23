@@ -2452,16 +2452,21 @@ function renderStations() {
       icon: {
         path: maltesePath(1),
         scale: isMine ? 7 : 9,
-        // Brighter than /next/'s #b3202e: this basemap is a dark navy and
-        // the darker red disappears into it.
-        fillColor: '#d12b3a', fillOpacity: 1,
+        // Same red as /next/. Both basemaps are light: the dark navy in the
+        // styles[] array below is dead code, overridden by mapId, and the
+        // Map ID itself renders light even under prefers-color-scheme: dark
+        // - checked, because the first cut trusted styles[] and shipped
+        // near-white labels that were invisible on the real map.
+        fillColor: '#b3202e', fillOpacity: 1,
         strokeColor: '#ffffff', strokeWeight: isMine ? 1 : 1.4,
         labelOrigin: new google.maps.Point(0, isMine ? 2.6 : 2.1),
       },
       label: {
         text: st.u.join(' '),
         fontSize: '10px', fontWeight: '700',
-        color: isMine ? '#f2b134' : '#e8eaed',
+        // Marker labels get no halo, so these have to carry their own
+        // contrast against a light basemap.
+        color: isMine ? '#b3202e' : '#1f232b',
       },
     }));
   }
@@ -2976,7 +2981,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v85';
+  const ver = 'v86';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
