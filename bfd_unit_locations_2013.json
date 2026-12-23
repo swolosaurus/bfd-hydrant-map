@@ -1,0 +1,831 @@
+{
+ "_source": "BFD 'UNIT LOCATIONS' sheet as of 06/14/2013 (user scan 2026-12-22); user confirms addresses still current.",
+ "_primary": "Coordinates from Boston GIS PublicSafety/OpenData layer 2 'Fire Departments' (35 live station points) where the house matches; SAM geocode otherwise.",
+ "_crosscheck": "29 of 36 houses present in both. Median separation 3 m, worst 38 m.",
+ "_districts": "Current BFD has 10 districts (1,3,4,6,7,8,9,10,11,12) per Boston GIS layer 3. The 2013 sheet lists 9 - D10 postdates it. District GROUPINGS in the sheet are therefore unreliable; unit->house addresses are not. D10's three houses and its chief's quarters (E55, 5115 Washington St) confirmed by the user 2026-12-23.",
+ "_open": [
+  "MCP/MCT '59 Fenway' - in the sheet, not in the BFD GIS layer. SAM geocode only.",
+  "BFD GIS carries one extra point, 'AIR SUPPLY UNIT', with no address, at 42.33132,-71.06963. Not in the sheet.",
+  "D9 resolved by inference to 746 Centre St - see its note. Confirm before operational use."
+ ],
+ "units": [
+  {
+   "unit": "Div1",
+   "sheet_address": "125 Purchase St",
+   "neighborhood": "Boston",
+   "zip": "02110",
+   "y": 42.35509,
+   "x": -71.053,
+   "address": "125 Purchase St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D1",
+   "sheet_address": "360 Saratoga St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.37912,
+   "x": -71.03024,
+   "address": "360 Saratoga St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E5",
+   "sheet_address": "360 Saratoga St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.37912,
+   "x": -71.03024,
+   "address": "360 Saratoga St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E9",
+   "sheet_address": "239 Sumner St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.36805,
+   "x": -71.03872,
+   "address": "241 Sumner St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 239 Sumner St; BFD GIS says 241 Sumner St - same house"
+  },
+  {
+   "unit": "L2",
+   "sheet_address": "239 Sumner St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.36805,
+   "x": -71.03872,
+   "address": "241 Sumner St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 239 Sumner St; BFD GIS says 241 Sumner St - same house"
+  },
+  {
+   "unit": "E56",
+   "sheet_address": "1 Ashley St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.38775,
+   "x": -71.00419,
+   "address": "1 Ashley St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L21",
+   "sheet_address": "1 Ashley St",
+   "neighborhood": "East Boston",
+   "zip": "02128",
+   "y": 42.38775,
+   "x": -71.00419,
+   "address": "1 Ashley St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D3",
+   "sheet_address": "200 Cambridge St",
+   "neighborhood": "Boston",
+   "zip": "02114",
+   "y": 42.36084,
+   "x": -71.06568,
+   "address": "200 Cambridge St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E4",
+   "sheet_address": "200 Cambridge St",
+   "neighborhood": "Boston",
+   "zip": "02114",
+   "y": 42.36084,
+   "x": -71.06568,
+   "address": "200 Cambridge St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L24",
+   "sheet_address": "200 Cambridge St",
+   "neighborhood": "Boston",
+   "zip": "02114",
+   "y": 42.36084,
+   "x": -71.06568,
+   "address": "200 Cambridge St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E8",
+   "sheet_address": "392 Hanover St",
+   "neighborhood": "Boston",
+   "zip": "02113",
+   "y": 42.36578,
+   "x": -71.05314,
+   "address": "382 Hanover St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 392 Hanover St; BFD GIS says 382 Hanover St - same house"
+  },
+  {
+   "unit": "L1",
+   "sheet_address": "392 Hanover St",
+   "neighborhood": "Boston",
+   "zip": "02113",
+   "y": 42.36578,
+   "x": -71.05314,
+   "address": "382 Hanover St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 392 Hanover St; BFD GIS says 382 Hanover St - same house"
+  },
+  {
+   "unit": "E32",
+   "sheet_address": "525 Main St",
+   "neighborhood": "Charlestown",
+   "zip": "02129",
+   "y": 42.38383,
+   "x": -71.07159,
+   "address": "525 Main St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L9",
+   "sheet_address": "525 Main St",
+   "neighborhood": "Charlestown",
+   "zip": "02129",
+   "y": 42.38383,
+   "x": -71.07159,
+   "address": "525 Main St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E50",
+   "sheet_address": "34 Winthrop St",
+   "neighborhood": "Charlestown",
+   "zip": "02129",
+   "y": 42.37424,
+   "x": -71.06113,
+   "address": "34 Winthrop St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "MU",
+   "sheet_address": "50 Battery Wharf",
+   "neighborhood": "Boston",
+   "zip": "02109",
+   "y": 42.36664,
+   "x": -71.04966,
+   "address": "50 Battery Wharf",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D4",
+   "sheet_address": "200 Columbus Ave",
+   "neighborhood": "Boston",
+   "zip": "02116",
+   "y": 42.34892,
+   "x": -71.07099,
+   "address": "200 Columbus Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E3",
+   "sheet_address": "618 Harrison Ave",
+   "neighborhood": "Boston",
+   "zip": "02118",
+   "y": 42.33987,
+   "x": -71.0686,
+   "address": "618 Harrison Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "H2",
+   "sheet_address": "618 Harrison Ave",
+   "neighborhood": "Boston",
+   "zip": "02118",
+   "y": 42.33987,
+   "x": -71.0686,
+   "address": "618 Harrison Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E7",
+   "sheet_address": "200 Columbus Ave",
+   "neighborhood": "Boston",
+   "zip": "02116",
+   "y": 42.34892,
+   "x": -71.07099,
+   "address": "200 Columbus Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L17",
+   "sheet_address": "200 Columbus Ave",
+   "neighborhood": "Boston",
+   "zip": "02116",
+   "y": 42.34892,
+   "x": -71.07099,
+   "address": "200 Columbus Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E22",
+   "sheet_address": "700 Tremont St",
+   "neighborhood": "Boston",
+   "zip": "02118",
+   "y": 42.34045,
+   "x": -71.07754,
+   "address": "700 Tremont St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "W25",
+   "sheet_address": "700 Tremont St",
+   "neighborhood": "Boston",
+   "zip": "02118",
+   "y": 42.34045,
+   "x": -71.07754,
+   "address": "700 Tremont St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "HAZMT1",
+   "sheet_address": "700 Tremont St",
+   "neighborhood": "Boston",
+   "zip": "02118",
+   "y": 42.34045,
+   "x": -71.07754,
+   "address": "700 Tremont St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E33",
+   "sheet_address": "941 Boylston St",
+   "neighborhood": "Boston",
+   "zip": "02115",
+   "y": 42.34812,
+   "x": -71.08556,
+   "address": "941 Boylston St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L15",
+   "sheet_address": "941 Boylston St",
+   "neighborhood": "Boston",
+   "zip": "02115",
+   "y": 42.34812,
+   "x": -71.08556,
+   "address": "941 Boylston St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "MCP",
+   "sheet_address": "59 Fenway",
+   "neighborhood": "Boston",
+   "zip": "02115",
+   "y": 42.34416,
+   "x": -71.09131,
+   "address": "59 Fenway",
+   "source": "sam_geocode"
+  },
+  {
+   "unit": "MCT",
+   "sheet_address": "59 Fenway",
+   "neighborhood": "Boston",
+   "zip": "02115",
+   "y": 42.34416,
+   "x": -71.09131,
+   "address": "59 Fenway",
+   "source": "sam_geocode"
+  },
+  {
+   "unit": "D6",
+   "sheet_address": "272 D St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33959,
+   "x": -71.05048,
+   "address": "270 D St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 272 D St; BFD GIS says 270 D St - same house"
+  },
+  {
+   "unit": "E2",
+   "sheet_address": "700 E Fourth St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33497,
+   "x": -71.03715,
+   "address": "700 East 4th Street",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L19",
+   "sheet_address": "700 E Fourth St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33497,
+   "x": -71.03715,
+   "address": "700 East 4th Street",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E39",
+   "sheet_address": "272 D St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33959,
+   "x": -71.05048,
+   "address": "270 D St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 272 D St; BFD GIS says 270 D St - same house"
+  },
+  {
+   "unit": "L18",
+   "sheet_address": "272 D St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33959,
+   "x": -71.05048,
+   "address": "270 D St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 272 D St; BFD GIS says 270 D St - same house"
+  },
+  {
+   "unit": "H7",
+   "sheet_address": "272 D St",
+   "neighborhood": "South Boston",
+   "zip": "02127",
+   "y": 42.33959,
+   "x": -71.05048,
+   "address": "270 D St",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 272 D St; BFD GIS says 270 D St - same house"
+  },
+  {
+   "unit": "E10",
+   "sheet_address": "125 Purchase St",
+   "neighborhood": "Boston",
+   "zip": "02110",
+   "y": 42.35509,
+   "x": -71.053,
+   "address": "125 Purchase St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "R1",
+   "sheet_address": "125 Purchase St",
+   "neighborhood": "Boston",
+   "zip": "02110",
+   "y": 42.35509,
+   "x": -71.053,
+   "address": "125 Purchase St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "TL3",
+   "sheet_address": "125 Purchase St",
+   "neighborhood": "Boston",
+   "zip": "02110",
+   "y": 42.35509,
+   "x": -71.053,
+   "address": "125 Purchase St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "H8",
+   "sheet_address": "125 Purchase St",
+   "neighborhood": "Boston",
+   "zip": "02110",
+   "y": 42.35509,
+   "x": -71.053,
+   "address": "125 Purchase St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D11",
+   "sheet_address": "138 Chestnut Hill Ave",
+   "neighborhood": "Brighton",
+   "zip": "02135",
+   "y": 42.34269,
+   "x": -71.15342,
+   "address": "138 Chestnut Hill Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E29",
+   "sheet_address": "138 Chestnut Hill Ave",
+   "neighborhood": "Brighton",
+   "zip": "02135",
+   "y": 42.34269,
+   "x": -71.15342,
+   "address": "138 Chestnut Hill Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L11",
+   "sheet_address": "138 Chestnut Hill Ave",
+   "neighborhood": "Brighton",
+   "zip": "02135",
+   "y": 42.34269,
+   "x": -71.15342,
+   "address": "138 Chestnut Hill Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E41",
+   "sheet_address": "460 Cambridge St",
+   "neighborhood": "Allston",
+   "zip": "02134",
+   "y": 42.35381,
+   "x": -71.13612,
+   "address": "460 Cambridge St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L14",
+   "sheet_address": "460 Cambridge St",
+   "neighborhood": "Allston",
+   "zip": "02134",
+   "y": 42.35381,
+   "x": -71.13612,
+   "address": "460 Cambridge St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E51",
+   "sheet_address": "425 Faneuil St",
+   "neighborhood": "Brighton",
+   "zip": "02135",
+   "y": 42.35128,
+   "x": -71.16816,
+   "address": "425 Faneuil St, Oak Sq",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "Div2",
+   "sheet_address": "746 Centre St",
+   "neighborhood": "Jamaica Plain",
+   "zip": "02130",
+   "y": 42.31058,
+   "x": -71.1144,
+   "address": "746 Centre St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D7",
+   "sheet_address": "7 Parish St",
+   "neighborhood": "Dorchester",
+   "zip": "02122",
+   "y": 42.30773,
+   "x": -71.0616,
+   "address": "7 Parish St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E17",
+   "sheet_address": "7 Parish St",
+   "neighborhood": "Dorchester",
+   "zip": "02122",
+   "y": 42.30773,
+   "x": -71.0616,
+   "address": "7 Parish St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L7",
+   "sheet_address": "7 Parish St",
+   "neighborhood": "Dorchester",
+   "zip": "02122",
+   "y": 42.30773,
+   "x": -71.0616,
+   "address": "7 Parish St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E21",
+   "sheet_address": "641 Columbia Rd",
+   "neighborhood": "Dorchester",
+   "zip": "02125",
+   "y": 42.31832,
+   "x": -71.06321,
+   "address": "641 Columbia Rd",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E24",
+   "sheet_address": "36 Washington St",
+   "neighborhood": "Dorchester",
+   "zip": "02121",
+   "y": 42.30749,
+   "x": -71.08224,
+   "address": "36 Washington St, Grove Hall",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L23",
+   "sheet_address": "36 Washington St",
+   "neighborhood": "Dorchester",
+   "zip": "02121",
+   "y": 42.30749,
+   "x": -71.08224,
+   "address": "36 Washington St, Grove Hall",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E14",
+   "sheet_address": "174 Dudley St",
+   "neighborhood": "Roxbury",
+   "zip": "02119",
+   "y": 42.32884,
+   "x": -71.08234,
+   "address": "174 Dudley St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L4",
+   "sheet_address": "174 Dudley St",
+   "neighborhood": "Roxbury",
+   "zip": "02119",
+   "y": 42.32884,
+   "x": -71.08234,
+   "address": "174 Dudley St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D8",
+   "sheet_address": "9 Gallivan Blvd",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.27826,
+   "x": -71.07879,
+   "address": "9 Gallivan Blvd",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E16",
+   "sheet_address": "9 Gallivan Blvd",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.27826,
+   "x": -71.07879,
+   "address": "9 Gallivan Blvd",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E18",
+   "sheet_address": "1884 Dorchester Ave",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.2865,
+   "x": -71.06385,
+   "address": "1884 Dorchester Av",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L6",
+   "sheet_address": "1884 Dorchester Ave",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.2865,
+   "x": -71.06385,
+   "address": "1884 Dorchester Av",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E20",
+   "sheet_address": "301 Neponset Ave",
+   "neighborhood": "Dorchester",
+   "zip": "02122",
+   "y": 42.28859,
+   "x": -71.04785,
+   "address": "301 Neponset Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E52",
+   "sheet_address": "975 Blue Hill Ave",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.2909,
+   "x": -71.0897,
+   "address": "975 Blue Hill Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L29",
+   "sheet_address": "975 Blue Hill Ave",
+   "neighborhood": "Dorchester",
+   "zip": "02124",
+   "y": 42.2909,
+   "x": -71.0897,
+   "address": "975 Blue Hill Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D9",
+   "sheet_address": "946 Centre St",
+   "neighborhood": "Jamaica Plain",
+   "zip": "02130",
+   "y": 42.31058,
+   "x": -71.1144,
+   "address": "746 Centre St",
+   "source": "inferred",
+   "note": "2013 sheet says '946 Centre St 02119' - no such address in SAM, MassGIS NG911 or BFD GIS. Resolved to 746 Centre St: it is inside District 9's polygon, BFD GIS labels it 'Division 2 Headquarters', and the sheet's own E28/TL10 and Div2 are there. INFERRED, not stated."
+  },
+  {
+   "unit": "E28",
+   "sheet_address": "746 Centre St",
+   "neighborhood": "Jamaica Plain",
+   "zip": "02130",
+   "y": 42.31058,
+   "x": -71.1144,
+   "address": "746 Centre St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "TL10",
+   "sheet_address": "746 Centre St",
+   "neighborhood": "Jamaica Plain",
+   "zip": "02130",
+   "y": 42.31058,
+   "x": -71.1144,
+   "address": "746 Centre St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E42",
+   "sheet_address": "1870 Columbus Ave",
+   "neighborhood": "Roxbury",
+   "zip": "02119",
+   "y": 42.31839,
+   "x": -71.09775,
+   "address": "1870 Columbus Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "R2",
+   "sheet_address": "1870 Columbus Ave",
+   "neighborhood": "Roxbury",
+   "zip": "02119",
+   "y": 42.31839,
+   "x": -71.09775,
+   "address": "1870 Columbus Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E37",
+   "sheet_address": "560 Huntington Ave",
+   "neighborhood": "Roxbury",
+   "zip": "02115",
+   "y": 42.33718,
+   "x": -71.09606,
+   "address": "560 Huntington Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L26",
+   "sheet_address": "560 Huntington Ave",
+   "neighborhood": "Roxbury",
+   "zip": "02115",
+   "y": 42.33718,
+   "x": -71.09606,
+   "address": "560 Huntington Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D12",
+   "sheet_address": "945 Canterbury St",
+   "neighborhood": "Roslindale",
+   "zip": "02131",
+   "y": 42.27902,
+   "x": -71.1175,
+   "address": "945 Canterbury St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E48",
+   "sheet_address": "60 Fairmount Ave",
+   "neighborhood": "Hyde Park",
+   "zip": "02136",
+   "y": 42.25514,
+   "x": -71.11985,
+   "address": "60 Fairmount Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L28",
+   "sheet_address": "60 Fairmount Ave",
+   "neighborhood": "Hyde Park",
+   "zip": "02136",
+   "y": 42.25514,
+   "x": -71.11985,
+   "address": "60 Fairmount Ave",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E53",
+   "sheet_address": "945 Canterbury St",
+   "neighborhood": "Roslindale",
+   "zip": "02131",
+   "y": 42.27902,
+   "x": -71.1175,
+   "address": "945 Canterbury St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L16",
+   "sheet_address": "945 Canterbury St",
+   "neighborhood": "Roslindale",
+   "zip": "02131",
+   "y": 42.27902,
+   "x": -71.1175,
+   "address": "945 Canterbury St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E30",
+   "sheet_address": "1940 Centre St",
+   "neighborhood": "West Roxbury",
+   "zip": "02132",
+   "y": 42.28402,
+   "x": -71.15654,
+   "address": "1940 Centre St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "L25",
+   "sheet_address": "1940 Centre St",
+   "neighborhood": "West Roxbury",
+   "zip": "02132",
+   "y": 42.28402,
+   "x": -71.15654,
+   "address": "1940 Centre St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "E49",
+   "sheet_address": "209 Neponset Valley Pkwy",
+   "neighborhood": "Readville",
+   "zip": "02136",
+   "y": 42.23679,
+   "x": -71.13124,
+   "address": "205 Neponset Valley Pkwy",
+   "source": "bfd_gis",
+   "note": "2013 sheet says 209 Neponset Valley Pkwy; BFD GIS says 205 Neponset Valley Pkwy - same house"
+  },
+  {
+   "unit": "E55",
+   "sheet_address": "5115 Washington St",
+   "neighborhood": "West Roxbury",
+   "zip": "02132",
+   "y": 42.26398,
+   "x": -71.15485,
+   "address": "5115 Washington St",
+   "source": "bfd_gis"
+  },
+  {
+   "unit": "D10",
+   "sheet_address": null,
+   "neighborhood": "West Roxbury",
+   "zip": "02132",
+   "address": "5115 Washington St",
+   "y": 42.26398,
+   "x": -71.15485,
+   "source": "user_2026-12-23",
+   "note": "Absent from the 2013 sheet - District 10 postdates it, carved out of District 12. User confirms (2026-12-23) the district covers all three houses in its polygon and the chief quarters at E55, 5115 Washington St.",
+   "district_houses": [
+    {
+     "address": "1940 Centre St",
+     "neighborhood": "West Roxbury",
+     "y": 42.28402,
+     "x": -71.15654,
+     "companies": [
+      "E30",
+      "L25"
+     ],
+     "is_chief_quarters": false
+    },
+    {
+     "address": "205 Neponset Valley Pkwy",
+     "neighborhood": "Readville",
+     "y": 42.23679,
+     "x": -71.13124,
+     "companies": [
+      "E49"
+     ],
+     "is_chief_quarters": false
+    },
+    {
+     "address": "5115 Washington St",
+     "neighborhood": "West Roxbury",
+     "y": 42.26398,
+     "x": -71.15485,
+     "companies": [
+      "E55"
+     ],
+     "is_chief_quarters": true
+    }
+   ],
+   "quarters_confirmed": true
+  }
+ ],
+ "_notes": [
+  "MU 'Marine Unit, 50 Battery Wharf' IS in BFD GIS layer 2 (42.36664,-71.04966) though absent from SAM and MassGIS NG911 - both of those fall back to 50 Battery St, a different street. BFD's own layer beats a general geocoder for BFD property."
+ ]
+}

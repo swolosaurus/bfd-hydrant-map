@@ -512,7 +512,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.6';
+const BUILD = 'next-1.7';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -563,6 +563,88 @@ const RADIUS_FEET = 500;
 const CARD_SUBSTITUTE_MAX_FT = 1500;
 
 const BOSTON = { lng: -71.0589, lat: 42.3601 };
+
+// ── BFD firehouses ───────────────────────────────────────────────────────────
+//
+// 35 houses, 77 units. Inlined rather than bundled: at 2.3 KB this is smaller
+// than the machinery a bundle needs (BUNDLES entry, sw.js precache line, cache
+// bump, loader call), and firehouses do not move between releases.
+//
+// Coordinates are Boston's own - gisportal.boston.gov PublicSafety/OpenData
+// layer 2 "Fire Departments", the same service the hydrants come from - with
+// two houses geocoded from SAM where that layer has no point. Cross-checked
+// against the 2013 BFD unit-locations sheet: 29 of the houses appear in both,
+// median separation 3 m. See bfd_unit_locations_2013.json for provenance and
+// the three open caveats.
+const BFD_STATIONS = [
+  {y:42.33497,x:-71.03715,u:["E2","L19"],a:"700 East 4th Street"},
+  {y:42.33987,x:-71.0686,u:["E3","H2"],a:"618 Harrison Ave"},
+  {y:42.36084,x:-71.06568,u:["E4","L24","D3"],a:"200 Cambridge St"},
+  {y:42.37912,x:-71.03024,u:["E5","D1"],a:"360 Saratoga St"},
+  {y:42.34892,x:-71.07099,u:["E7","L17","D4"],a:"200 Columbus Ave"},
+  {y:42.36578,x:-71.05314,u:["E8","L1"],a:"382 Hanover St"},
+  {y:42.36805,x:-71.03872,u:["E9","L2"],a:"241 Sumner St"},
+  {y:42.35509,x:-71.053,u:["E10","TL3","R1","Div1","H8"],a:"125 Purchase St"},
+  {y:42.32884,x:-71.08234,u:["E14","L4"],a:"174 Dudley St"},
+  {y:42.27826,x:-71.07879,u:["E16","D8"],a:"9 Gallivan Blvd"},
+  {y:42.30773,x:-71.0616,u:["E17","L7","D7"],a:"7 Parish St"},
+  {y:42.2865,x:-71.06385,u:["E18","L6"],a:"1884 Dorchester Av"},
+  {y:42.28859,x:-71.04785,u:["E20"],a:"301 Neponset Ave"},
+  {y:42.31832,x:-71.06321,u:["E21"],a:"641 Columbia Rd"},
+  {y:42.34045,x:-71.07754,u:["E22","W25","HAZMT1"],a:"700 Tremont St"},
+  {y:42.30749,x:-71.08224,u:["E24","L23"],a:"36 Washington St, Grove Hall"},
+  {y:42.31058,x:-71.1144,u:["E28","TL10","Div2","D9"],a:"746 Centre St"},
+  {y:42.34269,x:-71.15342,u:["E29","L11","D11"],a:"138 Chestnut Hill Ave"},
+  {y:42.28402,x:-71.15654,u:["E30","L25"],a:"1940 Centre St"},
+  {y:42.38383,x:-71.07159,u:["E32","L9"],a:"525 Main St"},
+  {y:42.34812,x:-71.08556,u:["E33","L15"],a:"941 Boylston St"},
+  {y:42.33718,x:-71.09606,u:["E37","L26"],a:"560 Huntington Ave"},
+  {y:42.33959,x:-71.05048,u:["E39","L18","D6","H7"],a:"270 D St"},
+  {y:42.35381,x:-71.13612,u:["E41","L14"],a:"460 Cambridge St"},
+  {y:42.31839,x:-71.09775,u:["E42","R2"],a:"1870 Columbus Ave"},
+  {y:42.25514,x:-71.11985,u:["E48","L28"],a:"60 Fairmount Ave"},
+  {y:42.23679,x:-71.13124,u:["E49"],a:"205 Neponset Valley Pkwy"},
+  {y:42.37424,x:-71.06113,u:["E50"],a:"34 Winthrop St"},
+  {y:42.35128,x:-71.16816,u:["E51"],a:"425 Faneuil St, Oak Sq"},
+  {y:42.2909,x:-71.0897,u:["E52","L29"],a:"975 Blue Hill Ave"},
+  {y:42.27902,x:-71.1175,u:["E53","L16","D12"],a:"945 Canterbury St"},
+  {y:42.26398,x:-71.15485,u:["E55","D10"],a:"5115 Washington St"},
+  {y:42.38775,x:-71.00419,u:["E56","L21"],a:"1 Ashley St"},
+  {y:42.34416,x:-71.09131,u:["MCP","MCT"],a:"59 Fenway"},
+  {y:42.36664,x:-71.04966,u:["MU"],a:"50 Battery Wharf"},
+];
+// One shared geometry for both apps: a Maltese cross of radius 1, centred on
+// the origin, as an SVG path. Google Maps takes the string straight as
+// icon.path; here it becomes a Path2D on a canvas. Drawing it once in code
+// beats a sprite - /next/ strips the basemap sprite sheet, so an icon that
+// relied on it would silently render nothing.
+function maltesePath(r) {
+  const A = r * 0.62, B = r, C = r * 0.58;   // C < B is what notches each arm
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, s = Math.sin(a), c = Math.cos(a);
+    const rot = (x, y) => [(x * c - y * s).toFixed(3), (x * s + y * c).toFixed(3)];
+    const p1 = rot(-A, -B), p2 = rot(0, -C), p3 = rot(A, -B);
+    out.push(`M0,0L${p1}L${p2}L${p3}Z`);
+  }
+  return out.join('');
+}
+
+// Canvas -> ImageData for map.addImage. pixelRatio 2 keeps it crisp on a phone.
+function stationIcon(fill, stroke) {
+  const S = 44, P = new Path2D(maltesePath(S / 2 - 3));
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.translate(S / 2, S / 2);
+  g.fillStyle = fill;
+  g.strokeStyle = stroke;
+  g.lineWidth = 2.5;
+  g.lineJoin = 'round';
+  g.fill(P);
+  g.stroke(P);
+  return g.getImageData(0, 0, S, S);
+}
 const FORCE_REMOTE = /[?&]remote=1/.test(location.search);  // for testing
 
 let map = null, mapLoaded = false;
@@ -1095,6 +1177,7 @@ function setSelectedUnit(u) {
   _saveSelectedUnit(u);
   updateUnitPickerLabel();
   renderDueList(_currentCard());   // repaint so the highlight follows
+  paintStations();                 // and so does your own firehouse
 }
 
 function openUnitModal() {
@@ -1491,6 +1574,7 @@ function buildMap() {
     map.addSource('boxes',     { type: 'geojson', data: emptyFC() });
     map.addSource('incident',  { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants',  { type: 'geojson', data: emptyFC() });
+    map.addSource('stations',  { type: 'geojson', data: emptyFC() });
 
     // Order matters and is set here, once: district outlines sit under
     // everything, then alarm boxes, then hydrants, then the incident.
@@ -1531,6 +1615,37 @@ function buildMap() {
       },
     });
 
+    // Firehouses. Decorative furniture, so they sit below the boxes and
+    // hydrants and never take a click.
+    map.addImage('station', stationIcon('#1a1d26', '#ffffff'), { pixelRatio: 2 });
+    map.addImage('station-mine', stationIcon('#c8102e', '#ffffff'), { pixelRatio: 2 });
+    map.addLayer({
+      id: 'station-badge', type: 'symbol', source: 'stations',
+      layout: {
+        'icon-image': ['case', ['get', 'mine'], 'station-mine', 'station'],
+        // Half size at z11 where the whole city fits, full by z15.
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.26, 15, 0.5, 19, 0.7],
+        'icon-allow-overlap': true,
+        // Your own house keeps its label from z13; the rest wait until z15.5
+        // so a city-wide view is 35 crosses and no text.
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 10.5,
+        'text-offset': [0, 1.2],
+        'text-anchor': 'top',
+        'text-optional': true,
+      },
+      paint: {
+        // Fades in rather than popping: invisible below z11, full from z13.
+        'icon-opacity': ['interpolate', ['linear'], ['zoom'], 10.5, 0, 13, 0.85],
+        'text-color': ['case', ['get', 'mine'], '#c8102e', '#1a1d26'],
+        'text-halo-color': '#ffffff',
+        'text-halo-width': 1.6,
+        'text-opacity': ['interpolate', ['linear'], ['zoom'],
+                         13, ['case', ['get', 'mine'], 1, 0],
+                         15.5, 1],
+      },
+    });
     map.addLayer({
       id: 'box-dot', type: 'circle', source: 'boxes',
       minzoom: 13,
@@ -1618,7 +1733,29 @@ function buildMap() {
 
     applyLayerState();
     paintOverlays();
+    paintStations();
     if (lastLat != null) paintHydrantsOnMap(false);
+  });
+}
+
+// ── firehouses ───────────────────────────────────────────────────────────────
+//
+// Repainted on unit change so the selected unit's own house turns red. Cheap:
+// 35 features, no network, no bundle to wait on.
+function paintStations() {
+  if (!mapLoaded || !map.getSource('stations')) return;
+  const mine = _selectedUnit && _selectedUnit.code;
+  map.getSource('stations').setData({
+    type: 'FeatureCollection',
+    features: BFD_STATIONS.map(s => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.x, s.y] },
+      properties: {
+        label: s.u.join(' '),
+        address: s.a,
+        mine: !!(mine && s.u.includes(mine)),
+      },
+    })),
   });
 }
 
