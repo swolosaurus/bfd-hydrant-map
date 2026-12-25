@@ -1,0 +1,58 @@
+Copyright (c) 2026 Hydrant Maps. All rights reserved.
+
+This repository contains both original work and third-party components. The
+terms below apply ONLY to the original work. Third-party components keep their
+own licences, which are listed in THIRD-PARTY-NOTICES.md and are not affected
+by anything in this file.
+
+
+1. ORIGINAL WORK
+
+The original work comprises the application source (index.html, next/, sw.js),
+the build and data-processing scripts (build_*.py, cardlib.py, make_*.py,
+ocr_running_cards.py, parse_running_cards.py, merge_running_cards.py), the
+project's icons and graphics, and the selection, arrangement and compilation of
+the shipped data bundles.
+
+No licence is granted. You may not copy, modify, adapt, translate, publish,
+distribute, sublicense, sell, or create derivative works from the original
+work, in whole or in part, without prior written permission from the copyright
+holder.
+
+This application is delivered to web browsers as source. Receiving, viewing,
+caching or inspecting that source in the ordinary course of using the
+application is not a grant of any licence, and does not place the work in the
+public domain.
+
+
+2. UNDERLYING FACTS AND PUBLIC RECORDS
+
+Nothing here claims ownership of facts, of public records, or of works produced
+by any government body. Hydrant positions, street addresses, alarm-box numbers,
+district boundaries, firehouse locations and running-card assignments are
+matters of public record, drawn from the sources credited in
+THIRD-PARTY-NOTICES.md. What is claimed is the original work in section 1 --
+including the compilation itself, not the facts it is compiled from.
+
+
+3. NO WARRANTY
+
+THE SOFTWARE AND DATA ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR DATA OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE OR DATA.
+
+This application is an independent reference. It is not an official product of,
+and is not endorsed by, the Boston Fire Department or the City of Boston. It is
+not a dispatch system and is not a substitute for official dispatch
+information, department records, or on-scene judgement. Data may be incomplete,
+out of date, or wrong.
+
+
+4. PERMISSION
+
+For permission to use any part of the original work, open an issue at
+https://github.com/swolosaurus/bfd-hydrant-map
