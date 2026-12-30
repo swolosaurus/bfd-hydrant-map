@@ -512,7 +512,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.9';
+const BUILD = 'next-1.10';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1596,6 +1596,10 @@ function buildMap() {
     map.addSource('district-labels', { type: 'geojson', data: emptyFC() });
     map.addSource('boxes',     { type: 'geojson', data: emptyFC() });
     map.addSource('incident',  { type: 'geojson', data: emptyFC() });
+    // Every hydrant in the bundle, painted as a dim grey field. Separate
+    // from 'hydrants', which only ever holds the ranked 500 ft result —
+    // when that came back empty the map drew no water at all.
+    map.addSource('hydrants-all', { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants',  { type: 'geojson', data: emptyFC() });
     map.addSource('stations',  { type: 'geojson', data: emptyFC() });
 
@@ -1703,6 +1707,17 @@ function buildMap() {
       },
     });
 
+    map.addLayer({
+      id: 'hydrant-bg', type: 'circle', source: 'hydrants-all',
+      minzoom: 14,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 17, 5.5, 20, 8],
+        'circle-color': '#6b7280',
+        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.45, 16, 0.9],
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 17, 1.5],
+        'circle-stroke-color': '#ffffff',
+      },
+    });
     map.addLayer({
       id: 'hydrant-dot', type: 'circle', source: 'hydrants',
       paint: {
@@ -1913,8 +1928,36 @@ function placeIncidentFlame(lng, lat) {
   }
   _incidentFlame.setLngLat([lng, lat]).addTo(map);
 }
+// Single closest hydrant at any distance, so the empty state can say where
+// the water actually is instead of implying there is none.
+function nearestHydrantAny(lat, lng) {
+  if (!_allHydrants || !_allHydrants.length) return null;
+  let best = null, bestD = Infinity;
+  for (const h of _allHydrants) {
+    const d = haversine(lat, lng, h.y, h.x);
+    if (d < bestD) { bestD = d; best = h; }
+  }
+  return best ? { h: best, dist: bestD, dir: getBearing(lat, lng, best.y, best.x) } : null;
+}
+
+let _fieldPainted = false;
+// The grey field is the whole bundle, built once. MapLibre keeps 25,766
+// points on the GPU without complaint, so there is no radius to maintain
+// and the water stays visible wherever you pan.
+function paintHydrantField() {
+  if (_fieldPainted || !mapLoaded) return;
+  if (!_allHydrants || !_allHydrants.length) return;
+  if (!map.getSource('hydrants-all')) return;
+  map.getSource('hydrants-all').setData({
+    type: 'FeatureCollection',
+    features: _allHydrants.map(h => pt(h.x, h.y, { id: h.i || '' })),
+  });
+  _fieldPainted = true;
+}
+
 function paintHydrantsOnMap(ease = true) {
   if (!mapLoaded || lastLat == null) return;
+  paintHydrantField();
   map.getSource('incident').setData({
     type: 'FeatureCollection', features: [pt(lastLng, lastLat, {})],
   });
@@ -1973,11 +2016,23 @@ async function showHydrants(lat, lng) {
         <div class="h-meta">${[h.id, h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>
       </div>
     </div>`).join('')
-    : `<div class="empty">No hydrants within ${RADIUS_FEET} ft.</div>`;
+    : (() => {
+        // Water just outside the radius is a different situation from no
+        // coverage, and the old copy conflated them. Large footprints
+        // geocode to the middle of the building, which is how 415 Summer St
+        // came up bare with 151 hydrants inside 2,000 ft.
+        const n = nearestHydrantAny(lat, lng);
+        return n && n.dist <= 3000
+          ? `<div class="empty">Nothing within ${RADIUS_FEET} ft.<br>
+               Nearest is <b>${Math.round(n.dist)} ft ${n.dir}</b> — grey dots on the map.</div>`
+          : `<div class="empty">No hydrants within ${RADIUS_FEET} ft.</div>`;
+      })();
 
+  const _n = list.length ? null : nearestHydrantAny(lat, lng);
   setStatus(list.length
     ? `Nearest: ${Math.round(list[0].dist)} ft ${list[0].dir} · ${list.length} within ${RADIUS_FEET} ft`
-    : `No hydrants within ${RADIUS_FEET} ft`);
+    : (_n ? `Nothing within ${RADIUS_FEET} ft — nearest ${Math.round(_n.dist)} ft ${_n.dir}`
+          : `No hydrants within ${RADIUS_FEET} ft`));
 }
 
 // ── search: addresses, box numbers, cross streets ────────────────────────────
