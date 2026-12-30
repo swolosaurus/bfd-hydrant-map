@@ -728,7 +728,7 @@
 
       <h3>What it shows</h3>
       <ul>
-        <li>Nearest hydrants within 500 ft, ranked &amp; color-coded</li>
+        <li>8 nearest hydrants, ranked &amp; color-coded</li>
         <li>Building footprint of the incident (red highlight)</li>
         <li>BFD district badge (D1–D12)</li>
         <li>Nearest alarm box + 1st / SS / 2nd / 3rd due companies</li>
@@ -795,20 +795,15 @@ const BOX_BUNDLE_VER      = 1;
 const CARD_SUBSTITUTE_MAX_FT = 1500;
 const CARDS_BUNDLE_URL    = './running_cards.json.gz';
 const CARDS_BUNDLE_VER    = 7;
-const RADIUS_FEET    = 500;
-// Hydrants between RADIUS_FEET and this are painted as small slate dots, so
-// a search that finds nothing inside 500 ft still shows where the water is.
-// Before this existed the map came up completely bare - see 415 Summer St
-// (BCEC), where Google geocodes to the rooftop centroid 882 ft from the door.
-//
-// Was 4,000 ft to match BOX_OVERLAY_RADIUS_FEET. That drew 563 dots at the
-// BCEC and 1,018 downtown, burying the ranked markers it was meant to
-// support - the point is the top four, not a carpet of water. 1,000 ft draws
-// 22-75 and still covers the worst large-building case in the city (978 ft,
-// 100-170 Meadow Rd, Readville). Past 1,000 ft you are not stretching a line
-// to it anyway.
-const HYDRANT_FIELD_RADIUS_FEET = 1000;
-const HYDRANT_FIELD_MIN_ZOOM    = 14;
+// Always the 8 nearest hydrants, however far out they are - no distance
+// cutoff. A 500 ft radius produced two bad outcomes at once: 18-23 results
+// downtown, which is more than anyone reads, and ZERO at 415 Summer St,
+// where Google geocodes to the rooftop centroid 882 ft from the door. A
+// fixed count gives the same useful answer everywhere. Every row carries
+// its distance, so the radius is visible without being enforced.
+const MAX_HYDRANTS = 8;
+// Only for the live-API fallback, which needs some bound to query with.
+const LIVE_QUERY_RADIUS_FEET = 3000;
 const BUILDING_RADIUS_FEET = 350;
 
 // ─────────────────────────────────────────────
@@ -825,7 +820,6 @@ const mapsAvailable = () => !!(window.google && window.google.maps);
 const mapReady      = () => !!map;
 let _booted = false;
 let hydrantMarkers   = [];
-let hydrantFieldMarkers = [];   // background 'all nearby water' dots
 let boxMarkers       = [];
 let stationMarkers   = [];
 let hydrantsData     = [];
@@ -1490,20 +1484,17 @@ async function ensureHydrantsBundleLoaded() {
   return ok;
 }
 
-// Filter the in-memory bundle to hydrants within RADIUS_FEET of (lat, lng).
-// Returns an array shaped like the live API response so showHydrants can
-// process it identically.
+// The MAX_HYDRANTS nearest hydrants to (lat, lng), at any distance. Shaped
+// like the live API response so showHydrants processes it identically.
+//
+// Scans the whole bundle rather than growing a bbox: 25,766 haversines is
+// about a millisecond and it cannot miss a hydrant the way a too-small box
+// silently can.
 function filterHydrantsBundle(lat, lng) {
-  const dLat = RADIUS_FEET / 364000;
-  const dLng = dLat / Math.cos(lat * Math.PI / 180);
-  const minLat = lat - dLat, maxLat = lat + dLat;
-  const minLng = lng - dLng, maxLng = lng + dLng;
   const matches = [];
   for (let i = 0; i < _allHydrants.length; i++) {
     const h = _allHydrants[i];
-    if (h.y < minLat || h.y > maxLat || h.x < minLng || h.x > maxLng) continue;
     const dist = haversine(lat, lng, h.y, h.x);
-    if (dist > RADIUS_FEET) continue;
     matches.push({
       id:      h.i || '—',
       model:   h.m || '',
@@ -1515,95 +1506,7 @@ function filterHydrantsBundle(lat, lng) {
       dir:     getBearing(lat, lng, h.y, h.x),
     });
   }
-  return matches.sort((a, b) => a.dist - b.dist);
-}
-
-// Paint every hydrant within HYDRANT_FIELD_RADIUS_FEET as a small grey dot,
-// independent of the ranked 500 ft result. Runs even when the ranked list is
-// empty — that is the whole point of it.
-function drawHydrantField(lat, lng) {
-  hydrantFieldMarkers.forEach(m => m.setMap(null));
-  hydrantFieldMarkers = [];
-  if (!mapReady()) return;
-  if (!_allHydrants || !_allHydrants.length) return;
-
-  const dLat = HYDRANT_FIELD_RADIUS_FEET / 364000;
-  const dLng = dLat / Math.cos(lat * Math.PI / 180);
-  const minLat = lat - dLat, maxLat = lat + dLat;
-  const minLng = lng - dLng, maxLng = lng + dLng;
-  const show = !mapReady() || map.getZoom() >= HYDRANT_FIELD_MIN_ZOOM;
-
-  for (const h of _allHydrants) {
-    if (h.y < minLat || h.y > maxLat || h.x < minLng || h.x > maxLng) continue;
-    const dist = haversine(lat, lng, h.y, h.x);
-    if (dist > HYDRANT_FIELD_RADIUS_FEET) continue;
-    // The ranked markers draw these themselves, in colour and on top.
-    if (dist <= RADIUS_FEET) continue;
-    const m = new google.maps.Marker({
-      position: { lat: h.y, lng: h.x }, map: show ? map : null,
-      title: `${Math.round(dist)} ft ${getBearing(lat, lng, h.y, h.x)}`,
-      icon: fieldIcon(),
-      zIndex: 10, optimized: true,
-    });
-    m._h = h; m._dist = dist;
-    m.addListener('click', () => {
-      if (!infoWindow) infoWindow = new google.maps.InfoWindow();
-      const meta = [h.m, h.s].filter(Boolean).join(' · ');
-      infoWindow.setContent(
-        `<div style="font-family:-apple-system,sans-serif;padding:4px 2px;min-width:150px">
-           <div style="font-weight:700;font-size:14px">${Math.round(dist)} ft ${getBearing(lat, lng, h.y, h.x)}</div>
-           <div style="font-size:12px;color:#555;margin-top:2px">${h.i || '—'}${meta ? ' · ' + meta : ''}</div>
-           <div style="font-size:11px;color:#888;margin-top:4px">Outside the ${RADIUS_FEET} ft ranked list</div>
-         </div>`);
-      infoWindow.open(map, m);
-    });
-    hydrantFieldMarkers.push(m);
-  }
-}
-
-// Slate, not grey: at 4.5 px of #6b7280 the dots read as basemap noise
-// rather than as water, which defeats the point of drawing them. Sized by
-// zoom so a wide view isn't a solid smear.
-function fieldScale() {
-  const z = mapReady() ? map.getZoom() : 17;
-  if (z >= 18) return 5.5;
-  if (z >= 16) return 4.5;
-  return 3.5;
-}
-function fieldIcon() {
-  return {
-    path: google.maps.SymbolPath.CIRCLE,
-    scale: fieldScale(),
-    fillColor: '#334155', fillOpacity: 0.9,
-    strokeColor: '#ffffff', strokeWeight: 1.5,
-  };
-}
-
-// Toggle and resize the field on zoom.
-let _fieldZoomHooked = false;
-function hookHydrantFieldZoom() {
-  if (_fieldZoomHooked || !mapReady()) return;
-  _fieldZoomHooked = true;
-  map.addListener('zoom_changed', () => {
-    const show = map.getZoom() >= HYDRANT_FIELD_MIN_ZOOM;
-    const icon = fieldIcon();
-    hydrantFieldMarkers.forEach(m => {
-      m.setMap(show ? map : null);
-      if (show) m.setIcon(icon);
-    });
-  });
-}
-
-// Single closest hydrant at any distance — used to tell the truth in the
-// empty state instead of implying the address is outside our coverage.
-function nearestHydrantAny(lat, lng) {
-  if (!_allHydrants || !_allHydrants.length) return null;
-  let best = null, bestD = Infinity;
-  for (const h of _allHydrants) {
-    const d = haversine(lat, lng, h.y, h.x);
-    if (d < bestD) { bestD = d; best = h; }
-  }
-  return best ? { h: best, dist: bestD, dir: getBearing(lat, lng, best.y, best.x) } : null;
+  return matches.sort((a, b) => a.dist - b.dist).slice(0, MAX_HYDRANTS);
 }
 
 // Live-API hydrant fallback (returns same shape as filterHydrantsBundle)
@@ -1613,7 +1516,7 @@ async function fetchHydrantsLive(lat, lng) {
     geometryType:  'esriGeometryPoint',
     inSR:          '4326',
     spatialRel:    'esriSpatialRelIntersects',
-    distance:      RADIUS_FEET,
+    distance:      LIVE_QUERY_RADIUS_FEET,
     units:         'esriSRUnit_Foot',
     outFields:     'FACILITY_I,HYDRANT_MO,SERVICE_AR',
     returnGeometry: true,
@@ -2322,8 +2225,6 @@ async function showHydrants(lat, lng, label) {
   // Clear old hydrant markers
   hydrantMarkers.forEach(m => m.setMap(null));
   hydrantMarkers = [];
-  hydrantFieldMarkers.forEach(m => m.setMap(null));
-  hydrantFieldMarkers = [];
   if (infoWindow) infoWindow.close();
 
   // Kick off building footprint draw in parallel — non-blocking
@@ -2340,54 +2241,43 @@ async function showHydrants(lat, lng, label) {
   }
   hideLoad();
 
-  // Background water field — drawn whether or not anything made the ranked
-  // list, so the map is never bare.
-  hookHydrantFieldZoom();
-  drawHydrantField(lat, lng);
-
+  // With a fixed count and no radius this only fires if the bundle itself
+  // failed to load or the area has no published hydrants at all.
   if (!hydrants.length) {
-    const near = nearestHydrantAny(lat, lng);
-    // z17 frames roughly 500 ft of map above the panel, so the nearest water
-    // sits just off-screen in exactly the case where you most need to see it.
-    // Pull back far enough to put it in frame.
-    if (near && near.dist <= 3000 && mapReady()) {
-      const b = new google.maps.LatLngBounds();
-      b.extend({ lat, lng });
-      b.extend({ lat: near.h.y, lng: near.h.x });
-      // Mirror the incident point across the hydrant so the pin stays centred
-      // rather than being shoved to the edge of the visible strip.
-      b.extend({ lat: lat - (near.h.y - lat), lng: lng - (near.h.x - lng) });
-      map.fitBounds(b, { top: 40, bottom: 40, left: 40, right: 40 });
-    }
-    setStatus(near
-      ? `⚠️  Nothing within ${RADIUS_FEET} ft — nearest is ${Math.round(near.dist)} ft ${near.dir}`
-      : `⚠️  No hydrants found within ${RADIUS_FEET} ft`);
-    // Keep the panel open so the BOX badge stays tappable (mutual-aid boxes
-    // like Chelsea still have running cards worth viewing), but replace the
-    // list with a friendly message instead of leaving a giant black void.
+    setStatus('⚠️  No hydrant data for this location');
     hydrantsData = [];
-    // Two very different situations share this panel: water just outside the
-    // radius (large footprints geocode to the middle of the building — the
-    // BCEC pin lands 882 ft from its own door) and genuinely no coverage.
-    // Saying "outside the covered area" for the first is actively wrong.
-    const _emptyBody = near && near.dist <= 3000
-      ? `<div class="empty-sub">Nearest is <b>${Math.round(near.dist)} ft ${near.dir}</b>,
-         just outside the ${RADIUS_FEET} ft radius — marked on the map.
-         Big sites geocode to the middle of the building, so try a door address
-         or drop the pin where you are.</div>`
-      : `<div class="empty-sub">Coverage: Boston, Brookline, Cambridge, Chelsea,
-         Dedham, Everett, Milton, Newton, Revere, Somerville. This address may be outside
-         the covered area (Winthrop, Watertown &amp; Quincy publish no
-         public hydrant data).</div>`;
     document.getElementById('hydrantList').innerHTML = `
       <div class="empty-state">
-        <div class="empty-title">${near && near.dist <= 3000 ? 'Nothing within ' + RADIUS_FEET + ' ft' : 'No hydrants found nearby'}</div>
-        ${_emptyBody}
+        <div class="empty-title">No hydrants found</div>
+        <div class="empty-sub">Coverage: Boston, Brookline, Cambridge, Chelsea,
+        Dedham, Everett, Milton, Newton, Revere, Somerville. This address may be outside
+        the covered area (Winthrop, Watertown &amp; Quincy publish no
+        public hydrant data).</div>
       </div>`;
     document.getElementById('panel').classList.add('open');
     document.getElementById('panel').classList.remove('collapsed');
     return;
   }
+
+  // Frame the top four rather than trusting a fixed zoom. Without a radius
+  // the nearest hydrant can be any distance away, and z17 covers only about
+  // 500 ft above the panel — at 415 Summer St that put every result
+  // off-screen. Clamped so a dense block does not zoom to rooftop level.
+  if (mapReady()) {
+    const b = new google.maps.LatLngBounds();
+    b.extend({ lat, lng });
+    for (const h of hydrants.slice(0, 4)) {
+      b.extend({ lat: h.lat, lng: h.lng });
+      // Mirror across the incident so the pin stays centred instead of being
+      // shoved to the edge of the visible strip above the panel.
+      b.extend({ lat: lat - (h.lat - lat), lng: lng - (h.lng - lng) });
+    }
+    map.fitBounds(b, { top: 36, bottom: 36, left: 36, right: 36 });
+    google.maps.event.addListenerOnce(map, 'idle', () => {
+      if (map.getZoom() > 18) map.setZoom(18);
+    });
+  }
+
   hydrantsData = hydrants;
 
   // Map markers
@@ -2442,7 +2332,7 @@ async function showHydrants(lat, lng, label) {
   document.getElementById('panel').classList.remove('collapsed');
 
   const nearest = hydrants[0];
-  setStatus(`Nearest: ${Math.round(nearest.dist)} ft ${nearest.dir} · ${hydrants.length} total within ${RADIUS_FEET} ft`);
+  setStatus(`Nearest: ${Math.round(nearest.dist)} ft ${nearest.dir} · ${hydrants.length} closest shown`);
 }
 
 // ─────────────────────────────────────────────
@@ -3133,7 +3023,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v94';
+  const ver = 'v95';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;

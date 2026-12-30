@@ -1,4 +1,4 @@
-const CACHE = 'bfd-hydrants-v94';
+const CACHE = 'bfd-hydrants-v95';
 const SHELL = ['./','./index.html','./manifest.json','./privacy.html',
                 './icon-192.png','./icon-512.png'];
 
