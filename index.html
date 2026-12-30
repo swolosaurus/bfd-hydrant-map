@@ -606,8 +606,14 @@
 
     .h-info { flex: 1; min-width: 0; }
     .h-dist {
-      font-size: 22px; font-weight: 700; line-height: 1;
-      display: flex; align-items: baseline; gap: 6px;
+      /* The list column is only ~165 px beside the running card, leaving 87 px
+         here. At a flat 22 px "575 ft NW" wrapped to "575 / ft" while
+         "716 ft SE" did not - W is just wide enough to tip it over. Dropping
+         the 500 ft radius made 3-digit distances the norm, so it had to give.
+         nowrap stops a number ever splitting from its unit; the clamp keeps
+         22 px wherever there is room. */
+      font-size: clamp(16px, 5.2vw, 22px); font-weight: 700; line-height: 1;
+      display: flex; align-items: baseline; gap: 6px; white-space: nowrap;
     }
     .h-bearing { font-size: 14px; font-weight: 600; color: var(--muted); }
     .h-meta { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3023,7 +3029,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v95';
+  const ver = 'v96';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;

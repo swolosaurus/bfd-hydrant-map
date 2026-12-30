@@ -168,8 +168,11 @@
   .bn { background: var(--bn); color: #fff; }
   .h-info { flex: 1; min-width: 0; }
   .h-dist {
-    font-size: 22px; font-weight: 700; line-height: 1;
-    display: flex; align-items: baseline; gap: 6px;
+    /* Same squeeze as the live app: ~87 px of column beside the running
+       card, and "575 ft NW" wrapped at a flat 22 px while "716 ft SE" did
+       not. Dropping the 500 ft radius made 3-digit distances the norm. */
+    font-size: clamp(16px, 5.2vw, 22px); font-weight: 700; line-height: 1;
+    display: flex; align-items: baseline; gap: 6px; white-space: nowrap;
   }
   .h-bearing { font-size: 14px; font-weight: 600; color: var(--muted); }
   .h-meta {
@@ -516,7 +519,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.16';
+const BUILD = 'next-1.17';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
