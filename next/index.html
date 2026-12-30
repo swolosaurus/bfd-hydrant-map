@@ -175,6 +175,7 @@
     display: flex; align-items: baseline; gap: 6px; white-space: nowrap;
   }
   .h-bearing { font-size: 14px; font-weight: 600; color: var(--muted); }
+  .h-direct { color: #94a3b8; }
   .h-meta {
     font-size: 11px; color: var(--muted); margin-top: 3px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -519,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.18';
+const BUILD = 'next-1.19';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -2206,7 +2207,10 @@ async function showHydrants(lat, lng) {
       <div class="badge ${BADGES[Math.min(i, 3)]}">${i + 1}${h.priv ? '<span class="pflag">P</span>' : ''}</div>
       <div class="h-info">
         <div class="h-dist">${Math.round(h.street ?? h.dist)} ft<span class="h-bearing">${h.dir}</span></div>
-        <div class="h-meta">${[h.id, h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>
+        <div class="h-meta">${[h.id,
+            (h.street && h.street > h.dist * 1.5)
+              ? `<span class="h-direct">${Math.round(h.dist)} ft direct</span>` : '',
+            h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>
       </div>
     </div>`).join('')
     // With a fixed count and no radius this only fires if the bundle failed

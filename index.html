@@ -2556,12 +2556,14 @@ async function showHydrants(lat, lng, label) {
   // Panel list
   const BADGES = ['b1','b2','b3','bn'];
   // Show the direct distance only when the road makes you go well out of
-  // your way. Below 1.5x it is noise, and the two numbers just compete.
+  // your way. Below 1.5x it is noise and the two numbers just compete.
+  // It sits AFTER the id: this column is 87 px and clips, and losing which
+  // hydrant it is costs more than losing the model number.
   const detour = h => (h.street && h.street > h.dist * 1.5)
-    ? `<span class="h-direct">${Math.round(h.dist)} ft direct</span> · ` : '';
+    ? `<span class="h-direct">${Math.round(h.dist)} ft direct</span>` : '';
   document.getElementById('hydrantList').innerHTML = hydrants.map((h, i) => {
     const bc   = BADGES[Math.min(i, 3)];
-    const meta = [h.id, h.model, h.svcArea].filter(Boolean).join(' · ');
+    const meta = [h.id, detour(h), h.model, h.svcArea].filter(Boolean).join(' · ');
     return `
       <div class="h-row" id="hrow-${i}" onclick="panToHydrant(${i},${h.lat},${h.lng})">
         <div class="badge ${bc}">${i+1}${h.priv ? '<span class="pflag">P</span>' : ''}</div>
@@ -2570,7 +2572,7 @@ async function showHydrants(lat, lng, label) {
             ${Math.round(h.street ?? h.dist)} ft
             <span class="h-bearing">${h.dir}</span>
           </div>
-          <div class="h-meta">${detour(h)}${meta || 'No details available'}</div>
+          <div class="h-meta">${meta || 'No details available'}</div>
         </div>
       </div>`;
   }).join('');
@@ -3271,7 +3273,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v97';
+  const ver = 'v98';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
