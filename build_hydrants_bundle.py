@@ -49,13 +49,25 @@ def _join(*parts):
 # ── Per-town attribute → {i, m} mappers ─────────────────────────────
 # Each takes the raw attributes dict; lat/lng handled generically.
 
+# Ownership. Only three of the ten sources publish it, and only Boston
+# publishes it properly:
+#   Boston     OWNER_CODE   BWSC 12,608 | PRIV 1,130 | U 9
+#   Newton     ownedby      Town 1,516  | Private 43 | blank 441
+#   Cambridge  HYDRANT_OWNER  almost entirely null - 1 "Private" in ~1,960
+# Everywhere else the field is absent or unpopulated, so NO "P" marker does
+# not mean public - outside Boston it usually means nobody published it.
+def _priv(v):
+    return 1 if str(v or "").strip().lower().startswith(("priv", "pvt")) else 0
+
+
 def map_boston(a):
-    return a.get("FACILITY_I") or "", a.get("HYDRANT_MO") or "", a.get("SERVICE_AR") or ""
+    return (a.get("FACILITY_I") or "", a.get("HYDRANT_MO") or "",
+            a.get("SERVICE_AR") or "", 1 if a.get("OWNER_CODE") == "PRIV" else 0)
 
 
 def map_cambridge(a):
     m = _join(_gpm(a.get("HYDRANT_GPM")), a.get("HYDRANT_COLOR"))
-    return _clean(a.get("HYDRANT_ID")), m, "Cambridge"
+    return _clean(a.get("HYDRANT_ID")), m, "Cambridge", _priv(a.get("HYDRANT_OWNER"))
 
 
 def map_somerville(a):
@@ -167,7 +179,7 @@ def map_brookline(a):
 
 def map_newton(a):
     m = _join(_gpm(a.get("flow")), a.get("cap_color"))
-    return _clean(a.get("facilityid")), m, "Newton"
+    return _clean(a.get("facilityid")), m, "Newton", _priv(a.get("ownedby"))
 
 
 def map_milton(a):
@@ -205,7 +217,7 @@ SOURCES = [
     {
         "name": "Boston",
         "url": "https://gisportal.boston.gov/arcgis/rest/services/PublicSafety/OpenData/MapServer/0/query",
-        "out_fields": "FACILITY_I,HYDRANT_MO,SERVICE_AR",
+        "out_fields": "FACILITY_I,HYDRANT_MO,SERVICE_AR,OWNER_CODE",
         "where": "1=1",
         "page_size": 2000,
         "map": map_boston,
@@ -213,7 +225,7 @@ SOURCES = [
     {
         "name": "Cambridge",
         "url": "https://services1.arcgis.com/WnzC35krSYGuYov4/arcgis/rest/services/Hydrants/FeatureServer/0/query",
-        "out_fields": "HYDRANT_ID,HYDRANT_GPM,HYDRANT_COLOR,LIFECYCLESTATUS",
+        "out_fields": "HYDRANT_ID,HYDRANT_GPM,HYDRANT_COLOR,LIFECYCLESTATUS,HYDRANT_OWNER",
         "where": "1=1",
         "skip_if": lambda a: _clean(a.get("LIFECYCLESTATUS")).upper() not in ("", "ACT"),
         "page_size": 2000,
@@ -264,7 +276,7 @@ SOURCES = [
         # operable values in the wild: "1" (2092), "Yes" (8), "0" (217), " " (403).
         # Drop only the known-inoperable "0"; keep unknowns.
         "url": "https://gisweb.newtonma.gov/server/rest/services/Data/MapServer/10/query",
-        "out_fields": "facilityid,flow,cap_color,operable,Latitude,Longitude",
+        "out_fields": "facilityid,flow,cap_color,operable,Latitude,Longitude,ownedby",
         "where": "1=1",
         # raw compare — _clean() maps "0" to "", which would defeat this filter
         "skip_if": lambda a: str(a.get("operable") or "").strip() == "0",
@@ -381,8 +393,15 @@ def fetch_source(src):
             if lat is None or not (LAT_MIN <= lat <= LAT_MAX and LNG_MIN <= lng <= LNG_MAX):
                 skipped_geo += 1
                 continue
-            i, m, s = src["map"](attrs)
-            out.append({"i": i or "", "m": m or "", "s": s or "", "y": round(lat, 6), "x": round(lng, 6)})
+            mapped = src["map"](attrs)
+            i, m, s = mapped[0], mapped[1], mapped[2]
+            p = mapped[3] if len(mapped) > 3 else 0
+            rec = {"i": i or "", "m": m or "", "s": s or "", "y": round(lat, 6), "x": round(lng, 6)}
+            # Omitted when public - absent is the common case and this keeps
+            # the gzipped bundle within +0.6%.
+            if p:
+                rec["p"] = 1
+            out.append(rec)
         offset += len(page)
     print(f"  {src['name']:<11} kept {len(out):>6}  (raw {total}, inactive-skipped {skipped_inactive}, geo-skipped {skipped_geo})")
     return out
@@ -453,7 +472,7 @@ def main():
             print(f"  {src['name']:<11} FAILED: {e}")
 
     if failures:
-        print(f"\n⚠️  {len(failures)} source(s) failed — bundle NOT written (partial data is worse than stale data).")
+        print(f"\n!!  {len(failures)} source(s) failed - bundle NOT written (partial data is worse than stale data).")
         for name, err in failures:
             print(f"   {name}: {err}")
         return 1

@@ -212,6 +212,10 @@
     padding: 9px 12px; background: #0d0f15;
     border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
   }
+  /* Privately owned marker. Small on purpose: it qualifies the rank,
+     it does not replace it, and must not read as part of the number. */
+  .pflag { font-size: 0.62em; font-weight: 800; margin-left: 1px;
+           vertical-align: top; line-height: 1; opacity: 0.95; }
   .chip {
     flex: 0 0 auto; font-size: 12px; font-weight: 800; letter-spacing: .04em;
     border-radius: 7px; padding: 5px 9px; border: 1px solid var(--line);
@@ -512,7 +516,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.13';
+const BUILD = 'next-1.14';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -543,7 +547,7 @@ const PM_IDB_KEY   = 'basemap_v1';            // bump to invalidate a stored cop
 // force a re-download when a dataset is regenerated — the version is part of
 // the IndexedDB key, so an old copy is simply never read again.
 const B = {
-  hydrants:  { url: '../boston_hydrants.json.gz',  ver: 4,
+  hydrants:  { url: '../boston_hydrants.json.gz',  ver: 5,
                ok: d => Array.isArray(d) && d.length > 1000 },
   boxes:     { url: '../boston_boxes.json.gz',     ver: 1,
                ok: d => Array.isArray(d) && d.length > 100 },
@@ -796,7 +800,7 @@ function hydrantsNear(lat, lng) {
     if (h.x < lng - dLng || h.x > lng + dLng) continue;
     const dist = haversine(lat, lng, h.y, h.x);
     if (dist > RADIUS_FEET) continue;
-    out.push({ id: h.i || '—', model: h.m || '', svcArea: h.s || '',
+    out.push({ id: h.i || '—', model: h.m || '', svcArea: h.s || '', priv: !!h.p,
                lat: h.y, lng: h.x, dist, dir: getBearing(lat, lng, h.y, h.x) });
   }
   return out.sort((a, b) => a.dist - b.dist);
@@ -1967,7 +1971,10 @@ function paintHydrantsOnMap(ease = true) {
   map.getSource('hydrants').setData({
     type: 'FeatureCollection',
     features: hydrantsData.map((h, i) => pt(h.lng, h.lat, {
-      rank: String(i + 1),
+      // "P" = privately owned. Boston publishes OWNER_CODE properly (1,130
+      // PRIV); Newton and Cambridge partially. Everywhere else the field does
+      // not exist, so no P does NOT mean public -- it means unpublished.
+      rank: (i + 1) + (h.priv ? 'P' : ''),
       color: COLORS[Math.min(i, 3)],
       tcolor: TCOLORS[Math.min(i, 3)],
       dist: Math.round(h.dist),
@@ -2012,7 +2019,7 @@ async function showHydrants(lat, lng) {
 
   $('hydrantList').innerHTML = list.length ? list.map((h, i) => `
     <div class="h-row" data-i="${i}">
-      <div class="badge ${BADGES[Math.min(i, 3)]}">${i + 1}</div>
+      <div class="badge ${BADGES[Math.min(i, 3)]}">${i + 1}${h.priv ? '<span class="pflag">P</span>' : ''}</div>
       <div class="h-info">
         <div class="h-dist">${Math.round(h.dist)} ft<span class="h-bearing">${h.dir}</span></div>
         <div class="h-meta">${[h.id, h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>

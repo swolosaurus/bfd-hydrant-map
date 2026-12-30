@@ -626,6 +626,11 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
     #loadMsg { color: #fff; font-size: 14px; font-weight: 500; }
+    /* Privately owned marker. Deliberately small: it qualifies the
+       rank, it does not replace it, and it must never be mistaken for
+       part of the number. */
+    .pflag { font-size: 0.62em; font-weight: 800; margin-left: 1px;
+             vertical-align: top; line-height: 1; opacity: 0.95; }
 
   </style>
 </head>
@@ -780,7 +785,7 @@ const BUILDINGS_URL  = 'https://gis.bostonplans.org/hosting/rest/services/Boston
 const BUNDLE_URL          = './boston_buildings.json.gz';
 const BUNDLE_VER          = 1;
 const HYDRANT_BUNDLE_URL  = './boston_hydrants.json.gz';
-const HYDRANT_BUNDLE_VER  = 4;
+const HYDRANT_BUNDLE_VER  = 5;   // 5 adds "p":1 on privately owned hydrants
 const DISTRICT_BUNDLE_URL = './boston_districts.json.gz';
 const DISTRICT_BUNDLE_VER = 2;
 const BOX_BUNDLE_URL      = './boston_boxes.json.gz';
@@ -1498,6 +1503,7 @@ function filterHydrantsBundle(lat, lng) {
       id:      h.i || '—',
       model:   h.m || '',
       svcArea: h.s || '',
+      priv:    !!h.p,
       lat:     h.y,
       lng:     h.x,
       dist,
@@ -2389,7 +2395,11 @@ async function showHydrants(lat, lng, label) {
     const marker = new google.maps.Marker({
       position: { lat: h.lat, lng: h.lng }, map,
       title: `#${i+1} — ${Math.round(h.dist)} ft ${h.dir}`,
-      label: { text: String(i+1), color: tcolor, fontWeight: 'bold', fontSize: '13px' },
+      // "P" = privately owned. Boston publishes OWNER_CODE properly (1,130
+      // PRIV); Newton and Cambridge partially. Everywhere else the field does
+      // not exist, so no P does NOT mean public -- it means unpublished.
+      label: { text: (i+1) + (h.priv ? 'P' : ''), color: tcolor,
+               fontWeight: 'bold', fontSize: h.priv ? '11px' : '13px' },
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
         scale: i < 3 ? 15 : 11,
@@ -2412,7 +2422,7 @@ async function showHydrants(lat, lng, label) {
     const meta = [h.id, h.model, h.svcArea].filter(Boolean).join(' · ');
     return `
       <div class="h-row" id="hrow-${i}" onclick="panToHydrant(${i},${h.lat},${h.lng})">
-        <div class="badge ${bc}">${i+1}</div>
+        <div class="badge ${bc}">${i+1}${h.priv ? '<span class="pflag">P</span>' : ''}</div>
         <div class="h-info">
           <div class="h-dist">
             ${Math.round(h.dist)} ft
@@ -3118,7 +3128,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v92';
+  const ver = 'v93';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
