@@ -512,7 +512,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.10';
+const BUILD = 'next-1.11';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -2029,6 +2029,14 @@ async function showHydrants(lat, lng) {
       })();
 
   const _n = list.length ? null : nearestHydrantAny(lat, lng);
+  // Same framing problem as the live app: with no ranked result the map holds
+  // its tight zoom and the nearest water is off-screen. Pull back to show it.
+  if (_n && _n.dist <= 3000 && mapLoaded) {
+    map.fitBounds([
+      [Math.min(lng, _n.h.x, lng - (_n.h.x - lng)), Math.min(lat, _n.h.y, lat - (_n.h.y - lat))],
+      [Math.max(lng, _n.h.x, lng - (_n.h.x - lng)), Math.max(lat, _n.h.y, lat - (_n.h.y - lat))],
+    ], { padding: 50, duration: 600 });
+  }
   setStatus(list.length
     ? `Nearest: ${Math.round(list[0].dist)} ft ${list[0].dir} · ${list.length} within ${RADIUS_FEET} ft`
     : (_n ? `Nothing within ${RADIUS_FEET} ft — nearest ${Math.round(_n.dist)} ft ${_n.dir}`

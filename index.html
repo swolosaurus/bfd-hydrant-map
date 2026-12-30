@@ -2319,6 +2319,18 @@ async function showHydrants(lat, lng, label) {
 
   if (!hydrants.length) {
     const near = nearestHydrantAny(lat, lng);
+    // z17 frames roughly 500 ft of map above the panel, so the nearest water
+    // sits just off-screen in exactly the case where you most need to see it.
+    // Pull back far enough to put it in frame.
+    if (near && near.dist <= 3000 && mapReady()) {
+      const b = new google.maps.LatLngBounds();
+      b.extend({ lat, lng });
+      b.extend({ lat: near.h.y, lng: near.h.x });
+      // Mirror the incident point across the hydrant so the pin stays centred
+      // rather than being shoved to the edge of the visible strip.
+      b.extend({ lat: lat - (near.h.y - lat), lng: lng - (near.h.x - lng) });
+      map.fitBounds(b, { top: 40, bottom: 40, left: 40, right: 40 });
+    }
     setStatus(near
       ? `⚠️  Nothing within ${RADIUS_FEET} ft — nearest is ${Math.round(near.dist)} ft ${near.dir}`
       : `⚠️  No hydrants found within ${RADIUS_FEET} ft`);
@@ -3089,7 +3101,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v89';
+  const ver = 'v90';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
