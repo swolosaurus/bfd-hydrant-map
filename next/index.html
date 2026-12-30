@@ -516,7 +516,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.14';
+const BUILD = 'next-1.15';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1717,10 +1717,10 @@ function buildMap() {
       paint: {
         // Slate, not grey. Measured against the live app: #6b7280 at 4.5 px
         // reads as basemap noise and the field may as well not be there.
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 17, 6, 20, 9],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 17, 4.5, 20, 6.5],
         'circle-color': '#334155',
-        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.65, 16, 1],
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 1, 17, 2],
+        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.6, 16, 0.9],
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.5],
         'circle-stroke-color': '#ffffff',
       },
     });
@@ -1946,24 +1946,34 @@ function nearestHydrantAny(lat, lng) {
   return best ? { h: best, dist: bestD, dir: getBearing(lat, lng, best.y, best.x) } : null;
 }
 
-let _fieldPainted = false;
-// The grey field is the whole bundle, built once. MapLibre keeps 25,766
-// points on the GPU without complaint, so there is no radius to maintain
-// and the water stays visible wherever you pan.
-function paintHydrantField() {
-  if (_fieldPainted || !mapLoaded) return;
+// Hydrants between RADIUS_FEET and this get a small slate dot, so a search
+// that finds nothing inside 500 ft still shows where the water is.
+//
+// This started as the whole 25,766-point bundle painted once - the GPU does
+// not care, but the eye does: it buried the ranked markers under a carpet of
+// water. Matches the live app's HYDRANT_FIELD_RADIUS_FEET.
+const FIELD_RADIUS_FEET = 1000;
+
+function paintHydrantField(lat, lng) {
+  if (!mapLoaded || !map.getSource('hydrants-all')) return;
   if (!_allHydrants || !_allHydrants.length) return;
-  if (!map.getSource('hydrants-all')) return;
-  map.getSource('hydrants-all').setData({
-    type: 'FeatureCollection',
-    features: _allHydrants.map(h => pt(h.x, h.y, { id: h.i || '' })),
-  });
-  _fieldPainted = true;
+  const dLat = FIELD_RADIUS_FEET / 364000;
+  const dLng = dLat / Math.cos(lat * Math.PI / 180);
+  const feats = [];
+  for (const h of _allHydrants) {
+    if (h.y < lat - dLat || h.y > lat + dLat) continue;
+    if (h.x < lng - dLng || h.x > lng + dLng) continue;
+    const d = haversine(lat, lng, h.y, h.x);
+    // The ranked layer draws these itself, in colour and on top.
+    if (d <= RADIUS_FEET || d > FIELD_RADIUS_FEET) continue;
+    feats.push(pt(h.x, h.y, { id: h.i || '' }));
+  }
+  map.getSource('hydrants-all').setData({ type: 'FeatureCollection', features: feats });
 }
 
 function paintHydrantsOnMap(ease = true) {
   if (!mapLoaded || lastLat == null) return;
-  paintHydrantField();
+  paintHydrantField(lastLat, lastLng);
   map.getSource('incident').setData({
     type: 'FeatureCollection', features: [pt(lastLng, lastLat, {})],
   });

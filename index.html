@@ -796,14 +796,19 @@ const CARD_SUBSTITUTE_MAX_FT = 1500;
 const CARDS_BUNDLE_URL    = './running_cards.json.gz';
 const CARDS_BUNDLE_VER    = 7;
 const RADIUS_FEET    = 500;
-// Every hydrant within this radius is painted as a dim grey dot, whether or
-// not it made the 500 ft ranked list. Before this existed a search that
-// returned nothing drew NOTHING — see 415 Summer St (BCEC), where Google
-// geocodes to the rooftop centroid 882 ft from the door and the map came up
-// bare despite 151 hydrants inside 2,000 ft. Matches BOX_OVERLAY_RADIUS_FEET
-// so water and boxes cover the same ground.
-const HYDRANT_FIELD_RADIUS_FEET = 4000;
-const HYDRANT_FIELD_MIN_ZOOM    = 14;   // below this the city is a grey smear
+// Hydrants between RADIUS_FEET and this are painted as small slate dots, so
+// a search that finds nothing inside 500 ft still shows where the water is.
+// Before this existed the map came up completely bare - see 415 Summer St
+// (BCEC), where Google geocodes to the rooftop centroid 882 ft from the door.
+//
+// Was 4,000 ft to match BOX_OVERLAY_RADIUS_FEET. That drew 563 dots at the
+// BCEC and 1,018 downtown, burying the ranked markers it was meant to
+// support - the point is the top four, not a carpet of water. 1,000 ft draws
+// 22-75 and still covers the worst large-building case in the city (978 ft,
+// 100-170 Meadow Rd, Readville). Past 1,000 ft you are not stretching a line
+// to it anyway.
+const HYDRANT_FIELD_RADIUS_FEET = 1000;
+const HYDRANT_FIELD_MIN_ZOOM    = 14;
 const BUILDING_RADIUS_FEET = 350;
 
 // ─────────────────────────────────────────────
@@ -1561,16 +1566,16 @@ function drawHydrantField(lat, lng) {
 // zoom so a wide view isn't a solid smear.
 function fieldScale() {
   const z = mapReady() ? map.getZoom() : 17;
-  if (z >= 18) return 7;
-  if (z >= 16) return 6;
-  return 4;
+  if (z >= 18) return 5.5;
+  if (z >= 16) return 4.5;
+  return 3.5;
 }
 function fieldIcon() {
   return {
     path: google.maps.SymbolPath.CIRCLE,
     scale: fieldScale(),
-    fillColor: '#334155', fillOpacity: 1,
-    strokeColor: '#ffffff', strokeWeight: 2,
+    fillColor: '#334155', fillOpacity: 0.9,
+    strokeColor: '#ffffff', strokeWeight: 1.5,
   };
 }
 
@@ -3128,7 +3133,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v93';
+  const ver = 'v94';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
