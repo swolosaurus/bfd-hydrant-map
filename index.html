@@ -1531,12 +1531,7 @@ function drawHydrantField(lat, lng) {
     const m = new google.maps.Marker({
       position: { lat: h.y, lng: h.x }, map: show ? map : null,
       title: `${Math.round(dist)} ft ${getBearing(lat, lng, h.y, h.x)}`,
-      icon: {
-        path: google.maps.SymbolPath.CIRCLE,
-        scale: 4.5,
-        fillColor: '#6b7280', fillOpacity: 0.85,
-        strokeColor: '#ffffff', strokeWeight: 1.5,
-      },
+      icon: fieldIcon(),
       zIndex: 10, optimized: true,
     });
     m._h = h; m._dist = dist;
@@ -1555,14 +1550,36 @@ function drawHydrantField(lat, lng) {
   }
 }
 
-// Toggle the grey field on zoom so a wide view isn't a solid smear of dots.
+// Slate, not grey: at 4.5 px of #6b7280 the dots read as basemap noise
+// rather than as water, which defeats the point of drawing them. Sized by
+// zoom so a wide view isn't a solid smear.
+function fieldScale() {
+  const z = mapReady() ? map.getZoom() : 17;
+  if (z >= 18) return 7;
+  if (z >= 16) return 6;
+  return 4;
+}
+function fieldIcon() {
+  return {
+    path: google.maps.SymbolPath.CIRCLE,
+    scale: fieldScale(),
+    fillColor: '#334155', fillOpacity: 1,
+    strokeColor: '#ffffff', strokeWeight: 2,
+  };
+}
+
+// Toggle and resize the field on zoom.
 let _fieldZoomHooked = false;
 function hookHydrantFieldZoom() {
   if (_fieldZoomHooked || !mapReady()) return;
   _fieldZoomHooked = true;
   map.addListener('zoom_changed', () => {
     const show = map.getZoom() >= HYDRANT_FIELD_MIN_ZOOM;
-    hydrantFieldMarkers.forEach(m => m.setMap(show ? map : null));
+    const icon = fieldIcon();
+    hydrantFieldMarkers.forEach(m => {
+      m.setMap(show ? map : null);
+      if (show) m.setIcon(icon);
+    });
   });
 }
 
@@ -3101,7 +3118,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v90';
+  const ver = 'v91';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
