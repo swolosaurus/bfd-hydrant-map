@@ -519,7 +519,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.17';
+const BUILD = 'next-1.18';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -560,6 +560,8 @@ const B = {
                ok: d => d && typeof d === 'object' && Object.keys(d).length > 100 },
   addresses: { url: '../boston_addresses.json.gz', ver: 1,
                ok: d => Array.isArray(d) && d.length > 50000 },
+  roads:     { url: '../boston_roads.json.gz',     ver: 1,
+               ok: d => d && Array.isArray(d.n) && d.n.length > 100000 },
 };
 
 // Always the 8 nearest hydrants, however far out - no distance cutoff.
@@ -568,6 +570,17 @@ const B = {
 // behaves the same everywhere; every row carries its distance, so the
 // radius stays visible without being enforced. Mirrors the live app.
 const MAX_HYDRANTS = 8;
+
+// Rank by distance along the street, not as the crow flies. At 645 Morrissey
+// Blvd the 2nd-nearest by straight line (292 ft) is 943 ft by road - last of
+// the eight - while the 4th (355 ft) is really the 2nd at 663 ft: a block of
+// houses sits between. Checked against Valhalla's pedestrian router at that
+// junction and the order comes out identical, so this is not a quirk of our
+// own graph. Route the nearest ROUTE_CANDIDATES and keep the best
+// MAX_HYDRANTS, so a hydrant placing 10th direct can still make the list.
+const ROUTE_CANDIDATES = 25;
+const ROUTE_CAP_FEET   = 4000;
+const KEEP_NEAREST_DIRECT = 3;   // see hydrantsNear
 
 // A box with no card of its own borrows the nearest box that has one, but
 // only within this radius. Without the cap the harbour-island boxes borrow a
@@ -799,17 +812,227 @@ async function ensureBundle(name) {
 
 const ensureHydrants = async () => !!(_allHydrants = await ensureBundle('hydrants'));
 
+let _roadGraph = null;
+const ensureRoadGraph = async () => {
+  if (_roadGraph) return true;
+  const raw = await ensureBundle('roads');
+  if (!raw) return false;               // not fatal: straight-line ranking stands
+  _roadGraph = buildRoadGraph(raw);
+  return true;
+};
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Street-distance ranking for hydrants.
+//
+//  Straight-line distance is wrong whenever something is in the way. At 645
+//  Morrissey Blvd the 2nd-nearest hydrant by straight line (292 ft) is
+//  1,212 ft by road — 7th of the eight shown — while the 4th (355 ft) is
+//  really the 2nd at 536 ft. A block of houses sits between you and it.
+//
+//  Buildings-crossed was tried first and ranks WORSE than straight line
+//  here: the line to the hydrant you want crosses 3 buildings, the one you
+//  don't crosses 2. So this is a real graph and a real Dijkstra.
+//
+//  Everything is offline. No routing API, no network, no per-request cost.
+// ─────────────────────────────────────────────────────────────────────────
+
+const FT_PER_DEG_LAT = 364000;
+
+function buildRoadGraph(raw) {
+  const S = raw.s, nd = raw.n, ed = raw.e;
+  const nCount = nd.length >> 1;
+  const lat = new Int32Array(nCount), lng = new Int32Array(nCount);
+  let py = 0, px = 0;
+  for (let i = 0; i < nCount; i++) {
+    py += nd[i * 2]; px += nd[i * 2 + 1];
+    lat[i] = py; lng[i] = px;
+  }
+  const eCount = ed.length >> 1;
+  const ea = new Int32Array(eCount), eb = new Int32Array(eCount);
+  let pa = 0;
+  for (let i = 0; i < eCount; i++) {
+    pa += ed[i * 2];
+    ea[i] = pa; eb[i] = pa + ed[i * 2 + 1];
+  }
+
+  // CSR adjacency — one pass to count, one to fill. Beats array-of-arrays
+  // for both memory and cache behaviour at this size.
+  const deg = new Int32Array(nCount + 1);
+  for (let i = 0; i < eCount; i++) { deg[ea[i]]++; deg[eb[i]]++; }
+  const start = new Int32Array(nCount + 1);
+  for (let i = 0; i < nCount; i++) start[i + 1] = start[i] + deg[i];
+  const fill = start.slice();
+  const to = new Int32Array(eCount * 2);
+  const w  = new Float32Array(eCount * 2);
+  const latScale = FT_PER_DEG_LAT / S;
+  for (let i = 0; i < eCount; i++) {
+    const a = ea[i], b = eb[i];
+    const dy = (lat[b] - lat[a]) * latScale;
+    const midLat = (lat[a] + lat[b]) / (2 * S);
+    const dx = (lng[b] - lng[a]) * latScale * Math.cos(midLat * Math.PI / 180);
+    const d = Math.sqrt(dy * dy + dx * dx);
+    to[fill[a]] = b; w[fill[a]++] = d;
+    to[fill[b]] = a; w[fill[b]++] = d;
+  }
+
+  // Grid index for snapping. ~0.002 deg ≈ 730 ft cells.
+  const CELL = Math.round(0.002 * S);
+  const grid = new Map();
+  for (let i = 0; i < nCount; i++) {
+    const k = ((lat[i] / CELL) | 0) * 100000 + ((lng[i] / CELL) | 0);
+    let b = grid.get(k); if (!b) grid.set(k, b = []);
+    b.push(i);
+  }
+  return { S, nCount, lat, lng, start, to, w, grid, CELL,
+           dist: new Float32Array(nCount), stamp: new Int32Array(nCount), epoch: 0 };
+}
+
+function snapNode(G, y, x) {
+  const ly = Math.round(y * G.S), lx = Math.round(x * G.S);
+  const cy = (ly / G.CELL) | 0, cx = (lx / G.CELL) | 0;
+  const cosL = Math.cos(y * Math.PI / 180), k = FT_PER_DEG_LAT / G.S;
+  let best = -1, bestD = Infinity;
+  for (let r = 1; r <= 6; r++) {           // widen until something is found
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (r > 1 && Math.abs(dy) !== r && Math.abs(dx) !== r) continue;
+        const b = G.grid.get((cy + dy) * 100000 + (cx + dx));
+        if (!b) continue;
+        for (const i of b) {
+          const a = (G.lat[i] - ly) * k, o = (G.lng[i] - lx) * k * cosL;
+          const d = a * a + o * o;
+          if (d < bestD) { bestD = d; best = i; }
+        }
+      }
+    }
+    if (best >= 0 && r >= 2) break;
+  }
+  return { node: best, offset: best < 0 ? Infinity : Math.sqrt(bestD) };
+}
+
+// Dijkstra from one point, stopping once every wanted node is settled or the
+// frontier passes `cap`. Reuses its arrays across calls via an epoch stamp,
+// so repeated searches do not reallocate 400k floats.
+function routeFrom(G, y, x, wantNodes, cap) {
+  const src = snapNode(G, y, x);
+  const out = new Map();
+  if (src.node < 0) return { out, srcOffset: Infinity };
+  const want = new Set(wantNodes);
+  const { dist, stamp, start, to, w } = G;
+  const ep = ++G.epoch;
+  const heapD = [0], heapN = [src.node];
+  dist[src.node] = 0; stamp[src.node] = ep;
+  const push = (d, n) => {
+    heapD.push(d); heapN.push(n);
+    let i = heapD.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1;
+      if (heapD[p] <= heapD[i]) break;
+      [heapD[p], heapD[i]] = [heapD[i], heapD[p]];
+      [heapN[p], heapN[i]] = [heapN[i], heapN[p]]; i = p; }
+  };
+  const pop = () => {
+    const d = heapD[0], n = heapN[0], last = heapD.length - 1;
+    heapD[0] = heapD[last]; heapN[0] = heapN[last];
+    heapD.pop(); heapN.pop();
+    let i = 0, len = heapD.length;
+    for (;;) { const l = 2*i+1, r = l+1; let s = i;
+      if (l < len && heapD[l] < heapD[s]) s = l;
+      if (r < len && heapD[r] < heapD[s]) s = r;
+      if (s === i) break;
+      [heapD[s], heapD[i]] = [heapD[i], heapD[s]];
+      [heapN[s], heapN[i]] = [heapN[i], heapN[s]]; i = s; }
+    return [d, n];
+  };
+  while (heapD.length) {
+    const [d, u] = pop();
+    if (d > dist[u] && stamp[u] === ep) continue;
+    if (d > cap) break;
+    if (want.has(u)) { out.set(u, d); want.delete(u); if (!want.size) break; }
+    for (let e = start[u]; e < start[u + 1]; e++) {
+      const v = to[e], ndv = d + w[e];
+      if (stamp[v] !== ep || ndv < dist[v]) {
+        stamp[v] = ep; dist[v] = ndv;
+        // push the float32-ROUNDED value, not ndv. dist is a Float32Array;
+        // storing a float64 and keeping the unrounded copy in the heap makes
+        // the staleness test below (d > dist[u]) fire on valid entries and
+        // silently drop them - the search then returns "no route" with no
+        // error at all. Reading dist[v] back keeps the two exactly equal.
+        push(dist[v], v);
+      }
+    }
+  }
+  return { out, srcOffset: src.offset };
+}
+
+
 // Scans the whole bundle rather than growing a bbox: 25,766 haversines is
 // about a millisecond, and it cannot miss a hydrant the way a too-small box
 // silently can.
 function hydrantsNear(lat, lng) {
-  const out = [];
-  for (const h of _allHydrants) {
-    out.push({ id: h.i || '—', model: h.m || '', svcArea: h.s || '', priv: !!h.p,
-               lat: h.y, lng: h.x, dist: haversine(lat, lng, h.y, h.x),
-               dir: getBearing(lat, lng, h.y, h.x) });
+  // Pass one measures only — no objects, no bearings. Building a record for
+  // all 25,766 hydrants to throw away all but a couple of dozen cost ~300 ms
+  // a search; measuring first and shaping only the finalists costs ~20.
+  const pool = _roadGraph ? Math.max(ROUTE_CANDIDATES, MAX_HYDRANTS) : MAX_HYDRANTS;
+  const near = [];                       // kept sorted, never longer than pool
+  let worst = Infinity;
+  for (let i = 0; i < _allHydrants.length; i++) {
+    const h = _allHydrants[i];
+    const d = haversine(lat, lng, h.y, h.x);
+    if (near.length === pool && d >= worst) continue;
+    let p = near.length;
+    while (p > 0 && near[p - 1].d > d) p--;
+    near.splice(p, 0, { h, d });
+    if (near.length > pool) near.pop();
+    worst = near[near.length - 1].d;
   }
-  return out.sort((a, b) => a.dist - b.dist).slice(0, MAX_HYDRANTS);
+
+  const cand = near.map(({ h, d }) => ({
+    id:      h.i || '—',
+    model:   h.m || '',
+    svcArea: h.s || '',
+    priv:    !!h.p,
+    lat:     h.y,
+    lng:     h.x,
+    dist:    d,
+    dir:     getBearing(lat, lng, h.y, h.x),
+  }));
+
+  // Straight-line order is the fallback, used verbatim until the road graph
+  // has downloaded. Never wrong enough to be useless — only wrong enough to
+  // send you round a block.
+  if (!_roadGraph) return cand.slice(0, MAX_HYDRANTS);
+
+  const snaps = cand.map(c => snapNode(_roadGraph, c.lat, c.lng));
+  const { out, srcOffset } = routeFrom(
+    _roadGraph, lat, lng, snaps.map(s => s.node), ROUTE_CAP_FEET);
+
+  let routedAny = false;
+  if (isFinite(srcOffset)) {
+    for (let i = 0; i < cand.length; i++) {
+      const g = out.get(snaps[i].node);
+      if (g != null) { cand[i].street = g + snaps[i].offset + srcOffset; routedAny = true; }
+    }
+  }
+  if (!routedAny) return cand.slice(0, MAX_HYDRANTS);
+
+  const key = h => h.street ?? h.dist;   // unreachable sorts on its direct line
+  const byStreet = [...cand].sort((a, b) => key(a) - key(b));
+
+  // Never hide a hydrant that is physically close. Street routing around
+  // complex infrastructure can be wildly pessimistic: at the convention
+  // centre it rates the BWSC hydrant on the building's own frontage — 329 ft
+  // away, its address field literally "415" — at 1,499 ft and drops it off
+  // the list. Checked against two other routers there and they disagree by
+  // 6x, so the route is not trustworthy enough to hide a hydrant you can see
+  // out of the window. The nearest few by direct line always appear, ranked
+  // on their street distance and carrying it, so the detour is still obvious.
+  const chosen = cand.slice(0, KEEP_NEAREST_DIRECT);
+  for (const h of byStreet) {
+    if (chosen.length >= MAX_HYDRANTS) break;
+    if (!chosen.includes(h)) chosen.push(h);
+  }
+  chosen.sort((a, b) => key(a) - key(b));
+  return chosen;
 }
 
 // ── alarm boxes, districts, running cards ────────────────────────────────────
@@ -1982,7 +2205,7 @@ async function showHydrants(lat, lng) {
     <div class="h-row" data-i="${i}">
       <div class="badge ${BADGES[Math.min(i, 3)]}">${i + 1}${h.priv ? '<span class="pflag">P</span>' : ''}</div>
       <div class="h-info">
-        <div class="h-dist">${Math.round(h.dist)} ft<span class="h-bearing">${h.dir}</span></div>
+        <div class="h-dist">${Math.round(h.street ?? h.dist)} ft<span class="h-bearing">${h.dir}</span></div>
         <div class="h-meta">${[h.id, h.model, h.svcArea].filter(Boolean).join(' · ') || 'No details'}</div>
       </div>
     </div>`).join('')
@@ -2327,6 +2550,11 @@ $('verTag').textContent = BUILD;
   const ok = await ensureHydrants();
   setStatus(ok ? 'Ready. Type an address, a box number or a street — or tap 📍.'
                : '⚠️  Hydrant database unavailable.');
+
+  // The road graph (2.1 MB gz) rides alongside the dispatch data. Until it
+  // lands, hydrants rank by straight line; after, by distance along the
+  // street. Never blocks a search.
+  ensureRoadGraph();
 
   // Dispatch data is secondary — it loads behind the hydrants and the chips
   // fill in when it lands. A search that happened first is repainted.

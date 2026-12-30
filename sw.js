@@ -1,4 +1,4 @@
-const CACHE = 'bfd-hydrants-v96';
+const CACHE = 'bfd-hydrants-v97';
 const SHELL = ['./','./index.html','./manifest.json','./privacy.html',
                 './icon-192.png','./icon-512.png'];
 
@@ -25,6 +25,7 @@ self.addEventListener('fetch', e => {
       url.includes('bostonplans.org') ||
       url.includes('boston_buildings.json') ||
       url.includes('boston_hydrants.json') ||
+      url.includes('boston_roads.json') ||
       url.includes('boston_districts.json') ||
       url.includes('boston_boxes.json') ||
       url.includes('running_cards.json') ||
