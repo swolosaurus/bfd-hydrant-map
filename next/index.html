@@ -512,7 +512,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.12';
+const BUILD = 'next-1.13';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -2026,7 +2026,7 @@ async function showHydrants(lat, lng) {
         const n = nearestHydrantAny(lat, lng);
         return n && n.dist <= 3000
           ? `<div class="empty">Nothing within ${RADIUS_FEET} ft.<br>
-               Nearest is <b>${Math.round(n.dist)} ft ${n.dir}</b> — grey dots on the map.</div>`
+               Nearest is <b>${Math.round(n.dist)} ft ${n.dir}</b> — marked on the map.</div>`
           : `<div class="empty">No hydrants within ${RADIUS_FEET} ft.</div>`;
       })();
 

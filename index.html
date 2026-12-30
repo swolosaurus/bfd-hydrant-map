@@ -2361,7 +2361,7 @@ async function showHydrants(lat, lng, label) {
     // Saying "outside the covered area" for the first is actively wrong.
     const _emptyBody = near && near.dist <= 3000
       ? `<div class="empty-sub">Nearest is <b>${Math.round(near.dist)} ft ${near.dir}</b>,
-         just outside the ${RADIUS_FEET} ft radius — shown as grey dots on the map.
+         just outside the ${RADIUS_FEET} ft radius — marked on the map.
          Big sites geocode to the middle of the building, so try a door address
          or drop the pin where you are.</div>`
       : `<div class="empty-sub">Coverage: Boston, Brookline, Cambridge, Chelsea,
@@ -3118,7 +3118,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v91';
+  const ver = 'v92';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
