@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.22';
+const BUILD = 'next-1.23';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1312,6 +1312,12 @@ function incidentFootprint(lat, lng, pool) {
 const SPREAD_MIN_EXTENT_FEET = 400;   // below this the plain nearest-N stands
 const SPREAD_KEEP_NEAREST    = 4;     // always kept, whatever coverage prefers
 const SPREAD_POOL            = 60;    // candidates considered
+// A coverage pick still has to be reachable with a line. Without this the
+// greedy happily took a hydrant 2,330 ft from the convention center because
+// it shaved the worst corner — correct by the objective, useless on the
+// fireground, and it displaced a closer one. Same 1,000 ft reasoning as the
+// old background field: past that you are not stretching to it anyway.
+const SPREAD_MAX_PICK_FEET   = 1000;
 const SPREAD_MAX_VERTS       = 160;   // perimeter sample — bounds the cost
 
 function spreadVerts(fp) {
@@ -1350,7 +1356,8 @@ function spreadForCoverage(fp, ranked, pool, n, key) {
 
   const pick = ranked.slice(0, SPREAD_KEEP_NEAREST);
   const taken = new Set(pick.map(h => h.id));
-  const rest = pool.slice(0, SPREAD_POOL).filter(h => !taken.has(h.id));
+  const rest = pool.slice(0, SPREAD_POOL).filter(
+    h => !taken.has(h.id) && (h.street ?? h.dist) <= SPREAD_MAX_PICK_FEET);
   while (pick.length < n && rest.length) {
     let bi = -1, bw = Infinity;
     for (let i = 0; i < rest.length; i++) {
