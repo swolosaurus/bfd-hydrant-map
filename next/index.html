@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.23';
+const BUILD = 'next-1.24';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -1289,6 +1289,43 @@ function incidentFootprint(lat, lng, pool) {
 // Scans the whole bundle rather than growing a bbox: 25,766 haversines is
 // about a millisecond, and it cannot miss a hydrant the way a too-small box
 // silently can.
+// ── Perimeter ring: 300 ft from every edge of a big building ────────────
+// "Draw a perimeter around the whole building and go 300 ft from the edge."
+// On a 1,400 ft structure that is the right rule — a company working the far
+// side needs the water on THAT side, not the eight nearest the address pin.
+//
+// Measured before building it, because a fixed ring alone is NOT safe:
+//   at 200 ft the convention center catches only 6 hydrants and its worst
+//   corner goes 744 -> 1,436 ft, because the water covering the far side
+//   sits 285-291 ft out. At 300 ft it catches 17 and the worst corner drops
+//   to 653 ft, the best achievable there at any radius.
+//   But South Postal catches 2 at 200 ft and 6 at 300 — a ring would strand
+//   it — while Boston Medical catches 27 at 200 ft and 32 at 300.
+// No single radius works alone, so the ring is a UNION with the nearest-N
+// selection, never a replacement. Sparse sites keep their eight, dense ones
+// gain the full ring, and a result can never come out worse than before.
+//
+// Within 300 ft of the wall across 81 distinct big footprints citywide:
+// min 1, median 11, 90th percentile 23, max 42 — hence the ceiling.
+const PERIMETER_BUFFER_FEET = 300;
+const PERIMETER_MAX_SHOWN   = 20;
+
+function perimeterRing(fp, chosen, pool, key) {
+  if (!fp || chosen.length >= PERIMETER_MAX_SHOWN) return chosen;
+  const kx = FT_PER_DEG_LAT * Math.cos(fp.bbox[0] * Math.PI / 180);
+  const extent = Math.max((fp.bbox[3] - fp.bbox[1]) * kx,
+                          (fp.bbox[2] - fp.bbox[0]) * FT_PER_DEG_LAT);
+  if (extent < SPREAD_MIN_EXTENT_FEET) return chosen;   // ordinary building
+  const have = new Set(chosen.map(h => h.id));
+  const ring = pool
+    .filter(h => h.dist <= PERIMETER_BUFFER_FEET && !have.has(h.id))
+    .sort((a, b) => a.dist - b.dist);
+  if (!ring.length) return chosen;
+  return chosen.concat(ring)
+               .slice(0, PERIMETER_MAX_SHOWN)
+               .sort((a, b) => key(a) - key(b));
+}
+
 // ─────────────────────────────────────────────
 //  PERIMETER SPREAD — very large footprints
 // ─────────────────────────────────────────────
@@ -1477,8 +1514,10 @@ function hydrantsNear(lat, lng) {
     if (!chosen.includes(h)) chosen.push(h);
   }
   chosen.sort((a, b) => key(a) - key(b));
-  // Big footprints only: swap some of the tail for all-round coverage.
-  return spreadForCoverage(fp, chosen, byStreet, MAX_HYDRANTS, key);
+  // Big footprints only: swap some of the tail for all-round coverage, then
+  // widen to everything inside the 300 ft perimeter ring.
+  const spread = spreadForCoverage(fp, chosen, byStreet, MAX_HYDRANTS, key);
+  return perimeterRing(fp, spread, byStreet, key);
 }
 
 // ── alarm boxes, districts, running cards ────────────────────────────────────
