@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.20';
+const BUILD = 'next-1.21';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -2638,6 +2638,14 @@ async function showHydrants(lat, lng) {
   // - at the convention centre it reflected every hydrant the full 1,400 ft
   // length of the hall and framed 11,800 ft of city.
   if (list.length && mapLoaded) {
+    // The panel has just grown to hold the list, which halves the map: 518 px
+    // at load, 249 px once results are in. MapLibre only learns that from a
+    // ResizeObserver that fires AFTER this tick, so without resize() the fit
+    // below is computed for a canvas twice as tall as the one it lands in —
+    // and on the first search of every session the result was zoom 17.21
+    // with none of the top four hydrants on screen. resize() reads the
+    // container now, forcing the reflow the innerHTML above already earned.
+    map.resize();
     const fpF = (_incidentFootprint &&
                  _incidentFootprint.forLat === lat &&
                  _incidentFootprint.forLng === lng) ? _incidentFootprint : null;
