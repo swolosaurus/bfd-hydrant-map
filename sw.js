@@ -6,9 +6,10 @@
 // worker could re-cache the PREVIOUS build straight out of the HTTP cache. The
 // /next/ worker has been network-first since it was written; this is that same
 // fix brought over.
-const CACHE = 'bfd-hydrants-v106';
+const CACHE = 'bfd-hydrants-v107';
 const SHELL = ['./','./index.html','./manifest.json','./privacy.html',
-                './icon-192.png','./icon-512.png'];
+                './icon-192.png','./icon-512.png',
+                './favicon.ico','./favicon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {

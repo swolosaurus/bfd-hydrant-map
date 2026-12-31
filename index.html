@@ -5,10 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Hydrant Map">
+  <meta name="apple-mobile-web-app-title" content="Hydrant Maps">
   <meta name="theme-color" content="#000000">
   <title>Hydrant Maps</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Icons. Google reads rel="icon" from the home page head and does NOT
+       read the manifest's icons array, and /favicon.ico was a 404 - which is
+       why search showed a generic globe instead of the hydrant.
+       favicon.* is a TIGHT crop of the same artwork: icon-192.png is
+       "maskable" so it must keep a safe zone, and that margin leaves the
+       hydrant about 7 px wide once Google scales it to 16. Keep both.
+       Supported favicon formats per Google: BMP, GIF, ICO, PNG, JPEG, PPM,
+       TIFF - not SVG. Square, min 8 px, over 48 px recommended. -->
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128">
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+  <link rel="apple-touch-icon" href="/favicon-192.png">
+
+  <link rel="canonical" href="https://hydrantmaps.com/">
+  <meta name="description" content="Nearest fire hydrants for any Boston address - distances by street, alarm box and running card lookup, works offline. Independent reference, not an official BFD tool.">
+
+  <!-- Link previews when the URL is shared in Telegram, iMessage or Slack. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hydrant Maps">
+  <meta property="og:title" content="Hydrant Maps - Boston">
+  <meta property="og:description" content="Nearest fire hydrants for any Boston address - distances by street, alarm box and running card lookup, works offline.">
+  <meta property="og:url" content="https://hydrantmaps.com/">
+  <meta property="og:image" content="https://hydrantmaps.com/feature-graphic.png">
+  <meta name="twitter:card" content="summary_large_image">
 
   <style>
     :root {
@@ -3886,32 +3910,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// ─────────────────────────────────────────────
-//  DYNAMIC APPLE TOUCH ICON (canvas-generated)
-// ─────────────────────────────────────────────
-(function() {
-  try {
-    const c = document.createElement('canvas');
-    c.width = c.height = 180;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#C8102E';
-    if (ctx.roundRect) ctx.roundRect(0,0,180,180,32);
-    else { ctx.beginPath(); ctx.rect(0,0,180,180); }
-    ctx.fill();
-    ctx.font = '90px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🚒', 90, 95);
-    const link = document.createElement('link');
-    link.rel = 'apple-touch-icon';
-    link.href = c.toDataURL('image/png');
-    document.head.appendChild(link);
-  } catch(e) {}
-})();
-
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v106';
+  const ver = 'v107';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;

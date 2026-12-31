@@ -1,0 +1,12 @@
+# hydrantmaps.com
+# Googlebot-Image must be able to reach the favicon or search falls back to a
+# generic icon, so nothing under / is disallowed here.
+User-agent: *
+Allow: /
+
+# Parallel MapLibre rebuild - not for users yet. It also carries its own
+# <meta name="robots" content="noindex,nofollow">; this is belt and braces so
+# it never competes with the live app in search.
+Disallow: /next/
+
+Sitemap: https://hydrantmaps.com/sitemap.xml
