@@ -2817,13 +2817,27 @@ async function showHydrants(lat, lng, label) {
   // 500 ft above the panel — at 415 Summer St that put every result
   // off-screen. Clamped so a dense block does not zoom to rooftop level.
   if (mapReady()) {
+    const ifp = (_incidentFootprint &&
+                 _incidentFootprint.forLat === lat &&
+                 _incidentFootprint.forLng === lng) ? _incidentFootprint : null;
     const b = new google.maps.LatLngBounds();
     b.extend({ lat, lng });
-    for (const h of hydrants.slice(0, 4)) {
-      b.extend({ lat: h.lat, lng: h.lng });
-      // Mirror across the incident so the pin stays centred instead of being
-      // shoved to the edge of the visible strip above the panel.
-      b.extend({ lat: lat - (h.lat - lat), lng: lng - (h.lng - lng) });
+    if (ifp) {
+      // Frame the building — it is what the distances are now measured from,
+      // and it centres the view on its own. Mirroring instead blew the
+      // convention center out to 11,800 ft wide: its pin sits at one end of
+      // a 1,400 ft footprint, so every hydrant got reflected the full length
+      // of the building and then some.
+      b.extend({ lat: ifp.bbox[0], lng: ifp.bbox[1] });
+      b.extend({ lat: ifp.bbox[2], lng: ifp.bbox[3] });
+      for (const h of hydrants.slice(0, 4)) b.extend({ lat: h.lat, lng: h.lng });
+    } else {
+      for (const h of hydrants.slice(0, 4)) {
+        b.extend({ lat: h.lat, lng: h.lng });
+        // Mirror across the incident so the pin stays centred instead of being
+        // shoved to the edge of the visible strip above the panel.
+        b.extend({ lat: lat - (h.lat - lat), lng: lng - (h.lng - lng) });
+      }
     }
     map.fitBounds(b, { top: 36, bottom: 36, left: 36, right: 36 });
     google.maps.event.addListenerOnce(map, 'idle', () => {
@@ -3583,7 +3597,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v100';
+  const ver = 'v101';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
