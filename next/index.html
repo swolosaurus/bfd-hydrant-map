@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.19';
+const BUILD = 'next-1.20';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -563,6 +563,17 @@ const B = {
                ok: d => Array.isArray(d) && d.length > 50000 },
   roads:     { url: '../boston_roads.json.gz',     ver: 1,
                ok: d => d && Array.isArray(d.n) && d.n.length > 100000 },
+  // Building footprints. The Protomaps basemap DRAWS buildings, which is why
+  // this build shipped without the bundle - but drawing is not the job. The
+  // basemap's polygons are generalised at its maxzoom of 15 and cut at tile
+  // seams (114 of 488 ids near one viewport appear in more than one tile),
+  // and at two of seven test sites the address pin falls 14-20 ft OUTSIDE the
+  // nearest wall. Measuring hydrants off that is measuring off a smoothed
+  // outline. This is BPDA's own geometry: 128,601 parts, exact, viewport-
+  // independent, and the same file the live app already serves one directory
+  // up. Bbox + rings, no attributes at all.
+  buildings: { url: '../boston_buildings.json.gz', ver: 1,
+               ok: d => Array.isArray(d) && d.length > 100000 },
 };
 
 // Always the 8 nearest hydrants, however far out - no distance cutoff.
@@ -582,6 +593,29 @@ const MAX_HYDRANTS = 8;
 const ROUTE_CANDIDATES = 25;
 const ROUTE_CAP_FEET   = 4000;
 const KEEP_NEAREST_DIRECT = 3;   // see hydrantsNear
+
+// ── the incident is a BUILDING, not a point ──────────────────────────────────
+//
+// 415 Summer St is 1,700 ft across. Measured from the address pin the nearest
+// hydrant was 1,519 ft away; measured from the building it is 102 ft, and the
+// hydrant in question is a BWSC one on the convention centre's own frontage
+// whose address field reads "415". Everything below exists to find the whole
+// structure and measure from its walls.
+
+// How far out to look for parts of the SAME structure. Boston's footprint
+// layer splits large buildings at roof breaks, so the convention center is 17
+// separate polygons spanning 1,329 x 1,423 ft.
+const FOOTPRINT_POOL_FEET = 2000;
+// A neighbouring part is only merged in if it is at least this big. Attached
+// row houses share vertices exactly the way a roof break does, so without the
+// gate a brownstone would drag in its whole block. Measured over all 128,601
+// parts: row blocks run 778-1,048 sq ft a part and NOT ONE reaches 10,000,
+// while the convention center's parts median 113,410. Citywide p95 is 4,944.
+const MERGE_MIN_PART_SQFT = 10000;
+// Road-graph seeds around the perimeter, so street distance is measured from
+// whichever side of the building the hydrant is actually on.
+const PERIMETER_SEED_FEET = 120;
+const MAX_PERIMETER_SEEDS = 48;
 
 // A box with no card of its own borrows the nearest box that has one, but
 // only within this radius. Without the cap the harbour-island boxes borrow a
@@ -698,6 +732,9 @@ const FORCE_REMOTE = /[?&]remote=1/.test(location.search);  // for testing
 
 let map = null, mapLoaded = false;
 let _allHydrants = null;
+// The merged footprint the current search is measured from, or null. Carries
+// the coordinates it was built for so a stale one can never be reused.
+let _incidentFootprint = null;
 let hydrantsData = [];
 let lastLat = null, lastLng = null;
 let basemapMode = 'remote';                   // 'remote' | 'local'
@@ -966,28 +1003,328 @@ function routeFrom(G, y, x, wantNodes, cap) {
 }
 
 
+// Dijkstra from one or more seed points, stopping once every wanted node is
+// settled or the frontier passes `cap`. Same machinery as routeFrom above,
+// seeded from a set of points instead of one.
+//
+// Multi-seed because the thing on fire is a building. Seeding only the
+// address pin measures every hydrant from one corner: at the convention
+// centre that put the nearest water 1,519 ft away by street when there are
+// hydrants against the far wall.
+//
+// Returned distances already include each seed's own offset to the road, so
+// the caller adds only the hydrant's.
+function routeFromSeeds(G, seeds, wantNodes, cap) {
+  const out = new Map();
+  const want = new Set(wantNodes);
+  const { dist, stamp, start, to, w } = G;
+  const ep = ++G.epoch;
+  const heapD = [], heapN = [];
+  const push = (d, n) => {
+    heapD.push(d); heapN.push(n);
+    let i = heapD.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1;
+      if (heapD[p] <= heapD[i]) break;
+      [heapD[p], heapD[i]] = [heapD[i], heapD[p]];
+      [heapN[p], heapN[i]] = [heapN[i], heapN[p]]; i = p; }
+  };
+  const pop = () => {
+    const d = heapD[0], n = heapN[0], last = heapD.length - 1;
+    heapD[0] = heapD[last]; heapN[0] = heapN[last];
+    heapD.pop(); heapN.pop();
+    let i = 0, len = heapD.length;
+    for (;;) { const l = 2*i+1, r = l+1; let st = i;
+      if (l < len && heapD[l] < heapD[st]) st = l;
+      if (r < len && heapD[r] < heapD[st]) st = r;
+      if (st === i) break;
+      [heapD[st], heapD[i]] = [heapD[i], heapD[st]];
+      [heapN[st], heapN[i]] = [heapN[i], heapN[st]]; i = st; }
+    return [d, n];
+  };
+  let seeded = false;
+  for (const sp of seeds) {
+    const sn = snapNode(G, sp.y, sp.x);
+    if (sn.node < 0 || !isFinite(sn.offset)) continue;
+    if (stamp[sn.node] !== ep || sn.offset < dist[sn.node]) {
+      stamp[sn.node] = ep; dist[sn.node] = sn.offset;
+      push(dist[sn.node], sn.node);
+      seeded = true;
+    }
+  }
+  if (!seeded) return out;
+  while (heapD.length) {
+    const [d, u] = pop();
+    if (d > dist[u] && stamp[u] === ep) continue;
+    if (d > cap) break;
+    if (want.has(u)) { out.set(u, d); want.delete(u); if (!want.size) break; }
+    for (let e = start[u]; e < start[u + 1]; e++) {
+      const v = to[e], ndv = d + w[e];
+      if (stamp[v] !== ep || ndv < dist[v]) {
+        stamp[v] = ep; dist[v] = ndv;
+        // push the float32-ROUNDED value, not ndv - see routeFrom.
+        push(dist[v], v);
+      }
+    }
+  }
+  return out;
+}
+
+// ── footprint geometry ───────────────────────────────────────────────────────
+
+// Point-in-polygon against a raw bundle ring ([x, y] pairs), so the merge does
+// not have to allocate a converted copy of every candidate.
+function pointInRingXY(lat, lng, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const hit = ((yi > lat) !== (yj > lat)) &&
+                (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+// Outer-ring footprint area in square feet (shoelace).
+function partAreaFt2(f) {
+  const r = f.r[0];
+  if (!r || r.length < 3) return 0;
+  const ky = FT_PER_DEG_LAT, kx = ky * Math.cos(f.b[0] * Math.PI / 180);
+  let a = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    a += (r[j][0] * kx) * (r[i][1] * ky) - (r[i][0] * kx) * (r[j][1] * ky);
+  }
+  return Math.abs(a) / 2;
+}
+
+// Distance in feet from a point to a lat/lng bounding box - 0 inside it.
+// A lower bound on the distance to anything the box contains, which is what
+// makes it safe to shortlist with.
+function distToBBoxFt(y, x, b, kx) {
+  const dy = y < b[0] ? b[0] - y : y > b[2] ? y - b[2] : 0;
+  const dx = x < b[1] ? b[1] - x : x > b[3] ? x - b[3] : 0;
+  return Math.hypot(dy * FT_PER_DEG_LAT, dx * kx);
+}
+
+// Nearest point on a merged footprint, in feet. Returns the query point with
+// d = 0 when it is inside. Used both for ranking and for the bearing, so the
+// direction shown is from the BUILDING, not from a pin that may be 800 ft away
+// at the other end of it.
+function nearestOnFootprint(y, x, fp) {
+  for (const r of fp.rings) if (pointInRingXY(y, x, r)) return { d: 0, y, x };
+  const ky = FT_PER_DEG_LAT, kx = ky * Math.cos(y * Math.PI / 180);
+  const py = y * ky, px = x * kx;
+  let bd = Infinity, by = y, bx = x;
+  for (const r of fp.rings) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const ay = r[j][1] * ky, ax = r[j][0] * kx;
+      const cy = r[i][1] * ky, cx = r[i][0] * kx;
+      const vy = cy - ay, vx = cx - ax;
+      const len2 = vy * vy + vx * vx;
+      let t = len2 ? ((py - ay) * vy + (px - ax) * vx) / len2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qy = ay + vy * t, qx = ax + vx * t;
+      const d = Math.hypot(py - qy, px - qx);
+      if (d < bd) { bd = d; by = qy / ky; bx = qx / kx; }
+    }
+  }
+  return { d: bd, y: by, x: bx };
+}
+
+// Points spaced around the perimeter, to seed the router from every side of
+// the building. Long walls are subdivided so a 500 ft blank face still gets
+// road access sampled along it.
+function footprintSeeds(fp, maxN) {
+  const ky = FT_PER_DEG_LAT, pts = [];
+  for (const r of fp.rings) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const kx = ky * Math.cos(r[i][1] * Math.PI / 180);
+      const len = Math.hypot((r[i][0] - r[j][0]) * kx, (r[i][1] - r[j][1]) * ky);
+      const n = Math.max(1, Math.ceil(len / PERIMETER_SEED_FEET));
+      for (let k = 0; k < n; k++) {
+        const t = k / n;
+        pts.push({ y: r[j][1] + (r[i][1] - r[j][1]) * t,
+                   x: r[j][0] + (r[i][0] - r[j][0]) * t });
+      }
+    }
+  }
+  if (pts.length <= maxN) return pts;
+  const out = [], stride = pts.length / maxN;
+  for (let i = 0; i < maxN; i++) out.push(pts[Math.floor(i * stride)]);
+  return out;
+}
+
+// Bundle parts whose bbox is within FOOTPRINT_POOL_FEET of the incident.
+function buildingsNear(lat, lng) {
+  const all = _bundle.buildings;
+  if (!all) return null;
+  const dLat = FOOTPRINT_POOL_FEET / FT_PER_DEG_LAT;
+  const dLng = dLat / Math.cos(lat * Math.PI / 180);
+  const pool = [];
+  for (let i = 0; i < all.length; i++) {
+    const b = all[i].b;
+    if (b[2] < lat - dLat || b[0] > lat + dLat ||
+        b[3] < lng - dLng || b[1] > lng + dLng) continue;
+    pool.push(all[i]);
+  }
+  return pool;
+}
+
+// The WHOLE structure the incident sits in. Flood-fills across parts that
+// share a vertex, but only ever expands INTO a part of at least
+// MERGE_MIN_PART_SQFT - see the constant for why.
+function incidentFootprint(lat, lng, pool) {
+  if (!pool || !pool.length) return null;
+
+  let seed = -1;
+  for (let i = 0; i < pool.length; i++) {
+    if (pool[i].r.some(r => pointInRingXY(lat, lng, r))) { seed = i; break; }
+  }
+  if (seed < 0) {
+    // Geocoders land on a rooftop centroid or a kerb, not always inside the
+    // walls. Adopt the nearest footprint if it is close enough to be the same
+    // building, otherwise there is no incident building and we fall back to
+    // measuring from the pin.
+    const ky = FT_PER_DEG_LAT, kx = ky * Math.cos(lat * Math.PI / 180);
+    let bd = 80;
+    for (let i = 0; i < pool.length; i++) {
+      if (distToBBoxFt(lat, lng, pool[i].b, kx) >= bd) continue;
+      const d = nearestOnFootprint(lat, lng, { rings: pool[i].r }).d;
+      if (d < bd) { bd = d; seed = i; }
+    }
+    if (seed < 0) return null;
+  }
+
+  // Only the seed and the big parts can ever be in the component, so only
+  // those need hashing. In a row-house block that leaves the map empty and
+  // the merge is a no-op, which is the point.
+  const bigSet = new Set();
+  for (let i = 0; i < pool.length; i++) {
+    if (partAreaFt2(pool[i]) >= MERGE_MIN_PART_SQFT) bigSet.add(i);
+  }
+  const idxs = bigSet.has(seed) ? [...bigSet] : [seed, ...bigSet];
+  const vmap = new Map();
+  for (const i of idxs) {
+    for (const r of pool[i].r) {
+      for (const p of r) {
+        const k = Math.round(p[0] * 1e7) * 1e9 + Math.round(p[1] * 1e7);
+        let a = vmap.get(k);
+        if (!a) vmap.set(k, a = []);
+        if (a[a.length - 1] !== i) a.push(i);
+      }
+    }
+  }
+  const comp = new Set([seed]);
+  const stack = [seed];
+  while (stack.length) {
+    const u = stack.pop();
+    for (const r of pool[u].r) {
+      for (const p of r) {
+        const k = Math.round(p[0] * 1e7) * 1e9 + Math.round(p[1] * 1e7);
+        const a = vmap.get(k);
+        if (!a) continue;
+        for (const v of a) if (!comp.has(v)) { comp.add(v); stack.push(v); }
+      }
+    }
+  }
+
+  // Canopies, vestibules and link bridges are below the size gate but they
+  // ARE part of the building - at the convention center nine of its seventeen
+  // parts are, and leaving them grey makes the highlight look moth-eaten. Add
+  // any small part that touches a part already in, but never expand onward
+  // through it: that is the step that would walk a row of brownstones.
+  // Only parts touching a BIG member qualify. Touching ANY member was tried
+  // first and it walked a Back Bay row: the seed brownstone picked up 14
+  // neighbours, 191 ft of frontage reported as one building. A row block has
+  // no big member at all, so this pass does nothing there - which is the
+  // entire point of the size gate.
+  const anchors = [...comp].filter(i => bigSet.has(i));
+  if (!anchors.length) return finish(comp);
+  const vkeys = new Set();
+  for (const i of anchors) {
+    for (const r of pool[i].r) {
+      for (const p of r) vkeys.add(Math.round(p[0] * 1e7) * 1e9 + Math.round(p[1] * 1e7));
+    }
+  }
+  let cb = [90, 180, -90, -180];
+  for (const i of anchors) {
+    const b = pool[i].b;
+    if (b[0] < cb[0]) cb[0] = b[0];
+    if (b[1] < cb[1]) cb[1] = b[1];
+    if (b[2] > cb[2]) cb[2] = b[2];
+    if (b[3] > cb[3]) cb[3] = b[3];
+  }
+  const pad = 1e-5;   // ~3.6 ft, so a shared edge always counts as touching
+  for (let i = 0; i < pool.length; i++) {
+    if (comp.has(i)) continue;
+    const b = pool[i].b;
+    if (b[2] < cb[0] - pad || b[0] > cb[2] + pad ||
+        b[3] < cb[1] - pad || b[1] > cb[3] + pad) continue;
+    let touches = false;
+    for (const r of pool[i].r) {
+      for (const p of r) {
+        if (vkeys.has(Math.round(p[0] * 1e7) * 1e9 + Math.round(p[1] * 1e7))) { touches = true; break; }
+      }
+      if (touches) break;
+    }
+    if (touches) comp.add(i);
+  }
+  return finish(comp);
+
+  function finish(set) {
+    const parts = [...set].map(i => pool[i]);
+    const rings = [];
+    const bbox = [90, 180, -90, -180];
+    for (const f of parts) {
+      for (const r of f.r) rings.push(r);
+      if (f.b[0] < bbox[0]) bbox[0] = f.b[0];
+      if (f.b[1] < bbox[1]) bbox[1] = f.b[1];
+      if (f.b[2] > bbox[2]) bbox[2] = f.b[2];
+      if (f.b[3] > bbox[3]) bbox[3] = f.b[3];
+    }
+    return { parts, rings, bbox, nParts: parts.length, forLat: lat, forLng: lng };
+  }
+}
+
 // Scans the whole bundle rather than growing a bbox: 25,766 haversines is
 // about a millisecond, and it cannot miss a hydrant the way a too-small box
 // silently can.
 function hydrantsNear(lat, lng) {
+  // Measure from the BUILDING when we know it, not from the address pin.
+  // A pin is a single point; 415 Summer St is 1,700 ft across. Guarded on the
+  // coordinates it was built for so a footprint left over from the previous
+  // search can never be used.
+  const fp = (_incidentFootprint &&
+              _incidentFootprint.forLat === lat &&
+              _incidentFootprint.forLng === lng) ? _incidentFootprint : null;
+  const kx = FT_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+  const pool = _roadGraph ? Math.max(ROUTE_CANDIDATES, MAX_HYDRANTS) : MAX_HYDRANTS;
+
   // Pass one measures only — no objects, no bearings. Building a record for
   // all 25,766 hydrants to throw away all but a couple of dozen cost ~300 ms
   // a search; measuring first and shaping only the finalists costs ~20.
-  const pool = _roadGraph ? Math.max(ROUTE_CANDIDATES, MAX_HYDRANTS) : MAX_HYDRANTS;
-  const near = [];                       // kept sorted, never longer than pool
-  let worst = Infinity;
-  for (let i = 0; i < _allHydrants.length; i++) {
-    const h = _allHydrants[i];
-    const d = haversine(lat, lng, h.y, h.x);
-    if (near.length === pool && d >= worst) continue;
-    let p = near.length;
-    while (p > 0 && near[p - 1].d > d) p--;
-    near.splice(p, 0, { h, d });
-    if (near.length > pool) near.pop();
-    worst = near[near.length - 1].d;
-  }
+  //
+  // With a footprint the cheap measure is distance to its bounding box, which
+  // is a LOWER bound on distance to the building itself. That makes the
+  // shortlist safe to prove: see the widening loop below.
+  const shortlist = (K) => {
+    const near = [];                     // kept sorted, never longer than K
+    let worst = Infinity;
+    for (let i = 0; i < _allHydrants.length; i++) {
+      const h = _allHydrants[i];
+      const d = fp ? distToBBoxFt(h.y, h.x, fp.bbox, kx)
+                   : haversine(lat, lng, h.y, h.x);
+      if (near.length === K && d >= worst) continue;
+      let p = near.length;
+      while (p > 0 && near[p - 1].d > d) p--;
+      near.splice(p, 0, { h, d });
+      if (near.length > K) near.pop();
+      worst = near[near.length - 1].d;
+    }
+    return near;
+  };
 
-  const cand = near.map(({ h, d }) => ({
+  const shape = (h, d, fromY, fromX) => ({
     id:      h.i || '—',
     model:   h.m || '',
     svcArea: h.s || '',
@@ -995,8 +1332,32 @@ function hydrantsNear(lat, lng) {
     lat:     h.y,
     lng:     h.x,
     dist:    d,
-    dir:     getBearing(lat, lng, h.y, h.x),
-  }));
+    dir:     getBearing(fromY, fromX, h.y, h.x),
+  });
+
+  let cand;
+  if (!fp) {
+    cand = shortlist(pool).map(({ h, d }) => shape(h, d, lat, lng));
+  } else {
+    // Exact footprint distance on the shortlist, then prove nothing outside it
+    // could have beaten the last one kept: every excluded hydrant has true
+    // distance >= its bbox bound >= the K-th bound. Widen and retry if not.
+    let K = Math.max(pool, 40), exact = [];
+    for (;;) {
+      const near = shortlist(K);
+      if (!near.length) break;
+      exact = near.map(({ h }) => {
+        const n = nearestOnFootprint(h.y, h.x, fp);
+        return { h, d: n.d, ny: n.y, nx: n.x };
+      }).sort((a, b) => a.d - b.d);
+      const cut = exact[Math.min(pool, exact.length) - 1].d;
+      if (near[near.length - 1].d >= cut || K >= 400 || near.length < K) break;
+      K = Math.min(400, K * 2);
+    }
+    // Bearing from the nearest point of the building, so a hydrant against the
+    // west wall does not read "SE" because the pin is at the far end.
+    cand = exact.slice(0, pool).map(({ h, d, ny, nx }) => shape(h, d, ny, nx));
+  }
 
   // Straight-line order is the fallback, used verbatim until the road graph
   // has downloaded. Never wrong enough to be useless — only wrong enough to
@@ -1004,15 +1365,15 @@ function hydrantsNear(lat, lng) {
   if (!_roadGraph) return cand.slice(0, MAX_HYDRANTS);
 
   const snaps = cand.map(c => snapNode(_roadGraph, c.lat, c.lng));
-  const { out, srcOffset } = routeFrom(
-    _roadGraph, lat, lng, snaps.map(s => s.node), ROUTE_CAP_FEET);
+  const seeds = fp ? footprintSeeds(fp, MAX_PERIMETER_SEEDS) : [{ y: lat, x: lng }];
+  const out = routeFromSeeds(
+    _roadGraph, seeds, snaps.map(s => s.node), ROUTE_CAP_FEET);
 
   let routedAny = false;
-  if (isFinite(srcOffset)) {
-    for (let i = 0; i < cand.length; i++) {
-      const g = out.get(snaps[i].node);
-      if (g != null) { cand[i].street = g + snaps[i].offset + srcOffset; routedAny = true; }
-    }
+  for (let i = 0; i < cand.length; i++) {
+    const g = out.get(snaps[i].node);
+    // Seed offsets are already in `g`, so only the hydrant's own is added.
+    if (g != null) { cand[i].street = g + snaps[i].offset; routedAny = true; }
   }
   if (!routedAny) return cand.slice(0, MAX_HYDRANTS);
 
@@ -1022,11 +1383,12 @@ function hydrantsNear(lat, lng) {
   // Never hide a hydrant that is physically close. Street routing around
   // complex infrastructure can be wildly pessimistic: at the convention
   // centre it rates the BWSC hydrant on the building's own frontage — 329 ft
-  // away, its address field literally "415" — at 1,499 ft and drops it off
-  // the list. Checked against two other routers there and they disagree by
-  // 6x, so the route is not trustworthy enough to hide a hydrant you can see
-  // out of the window. The nearest few by direct line always appear, ranked
-  // on their street distance and carrying it, so the detour is still obvious.
+  // from the pin, its address field literally "415" — at 1,499 ft and drops
+  // it off the list. Checked against two other routers there and they
+  // disagree by 6x, so the route is not trustworthy enough to hide a hydrant
+  // you can see out of the window. The nearest few by direct line always
+  // appear, ranked on their street distance and carrying it, so the detour is
+  // still obvious.
   const chosen = cand.slice(0, KEEP_NEAREST_DIRECT);
   for (const h of byStreet) {
     if (chosen.length >= MAX_HYDRANTS) break;
@@ -1832,6 +2194,7 @@ function buildMap() {
     map.addSource('incident',  { type: 'geojson', data: emptyFC() });
     map.addSource('hydrants',  { type: 'geojson', data: emptyFC() });
     map.addSource('stations',  { type: 'geojson', data: emptyFC() });
+    map.addSource('footprint', { type: 'geojson', data: emptyFC() });
 
     // Order matters and is set here, once: district outlines sit under
     // everything, then alarm boxes, then hydrants, then the incident.
@@ -1870,6 +2233,20 @@ function buildMap() {
         // sitting on top of the detail you zoomed in to read.
         'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 1, 14.5, 0],
       },
+    });
+
+    // The building that is on fire. The basemap already draws every building
+    // in grey; this is the one the search resolved to, merged whole from
+    // BPDA's parts. Above the district overlay so the red is never tinted,
+    // below the boxes and hydrants so nothing operational is covered.
+    map.addLayer({
+      id: 'footprint-fill', type: 'fill', source: 'footprint',
+      paint: { 'fill-color': '#d93025', 'fill-opacity': 0.22 },
+    });
+    map.addLayer({
+      id: 'footprint-line', type: 'line', source: 'footprint',
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#b3202e', 'line-width': 1.6, 'line-opacity': 0.95 },
     });
 
     // Firehouses. Decorative furniture, so they sit below the boxes and
@@ -2153,6 +2530,19 @@ function paintHydrantsOnMap(ease = true) {
     type: 'FeatureCollection', features: [pt(lastLng, lastLat, {})],
   });
   placeIncidentFlame(lastLng, lastLat);
+  // One Polygon per BPDA part, rings verbatim from the bundle - they are
+  // already closed and already [lng, lat], so nothing is converted. 449 of
+  // the 128,601 parts carry interior holes, which GeoJSON takes as-is.
+  const fp = (_incidentFootprint &&
+              _incidentFootprint.forLat === lastLat &&
+              _incidentFootprint.forLng === lastLng) ? _incidentFootprint : null;
+  map.getSource('footprint').setData(fp ? {
+    type: 'FeatureCollection',
+    features: fp.parts.map(f => ({
+      type: 'Feature', properties: {},
+      geometry: { type: 'Polygon', coordinates: f.r },
+    })),
+  } : emptyFC());
   map.getSource('hydrants').setData({
     type: 'FeatureCollection',
     features: hydrantsData.map((h, i) => pt(h.lng, h.lat, {
@@ -2179,6 +2569,14 @@ function frameIncident(ease = true) {
   const pts = [[lastLng, lastLat]];
   for (const h of hydrantsData.slice(0, 3)) pts.push([h.lng, h.lat]);
   if (currentBoxRec) pts.push([currentBoxRec.x, currentBoxRec.y]);
+  // The incident may have extent - include the whole structure, or a 1,400 ft
+  // building gets framed by the one corner the pin sits in.
+  const fp = (_incidentFootprint &&
+              _incidentFootprint.forLat === lastLat &&
+              _incidentFootprint.forLng === lastLng) ? _incidentFootprint : null;
+  if (fp) {
+    pts.push([fp.bbox[1], fp.bbox[0]], [fp.bbox[3], fp.bbox[2]]);
+  }
 
   const bounds = pts.reduce((b, p) => b.extend(p),
     new maplibregl.LngLatBounds(pts[0], pts[0]));
@@ -2195,7 +2593,21 @@ async function showHydrants(lat, lng) {
     return;
   }
   lastLat = lat; lastLng = lng;
+
+  // The incident is a building, not a point - work out which one BEFORE
+  // ranking, because hydrantsNear measures from its walls. The bundle is
+  // 7.3 MB and loads lazily: the first search of a cold session ranks from
+  // the pin, then re-runs itself once the footprints land.
+  const hadBuildings = !!_bundle.buildings;
+  _incidentFootprint = hadBuildings
+    ? incidentFootprint(lat, lng, buildingsNear(lat, lng)) : null;
   hydrantsData = hydrantsNear(lat, lng);
+  if (!hadBuildings) {
+    ensureBundle('buildings').then(d => {
+      // Only if the user has not searched something else in the meantime.
+      if (d && lastLat === lat && lastLng === lng) showHydrants(lat, lng);
+    }).catch(() => {});
+  }
   const list = hydrantsData;
 
   // Chips first: they resolve the alarm box, and the map frames it.
@@ -2218,20 +2630,35 @@ async function showHydrants(lat, lng) {
     : `<div class="empty">No hydrant data for this location.</div>`;
 
   // Frame the top four rather than trusting a fixed zoom: without a radius
-  // the nearest hydrant can be any distance away. Each one is mirrored
-  // across the incident so the pin stays centred rather than being pushed
-  // to the edge of the strip above the panel.
+  // the nearest hydrant can be any distance away.
+  //
+  // With a footprint, frame the BUILDING and the hydrants. Without one, each
+  // hydrant is mirrored across the pin so the pin stays centred rather than
+  // being pushed to the edge. Mirroring is wrong once the incident has extent
+  // - at the convention centre it reflected every hydrant the full 1,400 ft
+  // length of the hall and framed 11,800 ft of city.
   if (list.length && mapLoaded) {
+    const fpF = (_incidentFootprint &&
+                 _incidentFootprint.forLat === lat &&
+                 _incidentFootprint.forLng === lng) ? _incidentFootprint : null;
     const xs = [lng], ys = [lat];
-    for (const h of list.slice(0, 4)) {
-      xs.push(h.lng, lng - (h.lng - lng));
-      ys.push(h.lat, lat - (h.lat - lat));
+    if (fpF) {
+      xs.push(fpF.bbox[1], fpF.bbox[3]);
+      ys.push(fpF.bbox[0], fpF.bbox[2]);
+      for (const h of list.slice(0, 4)) { xs.push(h.lng); ys.push(h.lat); }
+    } else {
+      for (const h of list.slice(0, 4)) {
+        xs.push(h.lng, lng - (h.lng - lng));
+        ys.push(h.lat, lat - (h.lat - lat));
+      }
     }
     map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]],
-                  { padding: 45, maxZoom: 18, duration: 600 });
+                  { padding: fpF ? { top: 12, bottom: 12, left: 40, right: 40 } : 45,
+                    maxZoom: 18, duration: 600 });
   }
   setStatus(list.length
-    ? `Nearest: ${Math.round(list[0].dist)} ft ${list[0].dir} · ${list.length} closest shown`
+    ? `Nearest: ${Math.round(list[0].street ?? list[0].dist)} ft ${list[0].dir}`
+      + `${list[0].street ? ' by street' : ''} · ${list.length} closest shown`
     : 'No hydrant data for this location');
 }
 
@@ -2566,9 +2993,17 @@ $('verTag').textContent = BUILD;
   paintOverlays();
   if (lastLat != null) paintChips(lastLat, lastLng);
 
-  // The address file is the big one (1.5 MB gz, 8.4 MB parsed), so it comes
-  // last. Box and cross-street search already work without it.
+  // The address file (1.5 MB gz, 8.4 MB parsed) comes next. Box and
+  // cross-street search already work without it.
   await ensureBundle('addresses');
+
+  // Footprints are the biggest bundle and the least urgent, so they come
+  // last of all. Until they land a search measures from the address pin and
+  // then re-runs itself - see showHydrants. Warming it here is what makes
+  // footprints work offline: a search that never happens while online would
+  // otherwise leave nothing in IndexedDB to read on a dead phone.
+  await ensureBundle('buildings');
+  if (lastLat != null) showHydrants(lastLat, lastLng);
 })();
 
 if ('serviceWorker' in navigator) {

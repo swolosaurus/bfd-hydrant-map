@@ -74,6 +74,15 @@ self.addEventListener('fetch', e => {
   // the pmtiles reader the wrong bytes and break the map silently.
   if (url.pathname.endsWith('.pmtiles') || req.headers.has('range')) return;
 
+  // Also not cached here: the 7.3 MB building-footprint bundle. Every other
+  // bundle is precached in SHELL above, but this one is bigger than all of
+  // them put together, and ensureBundle() keeps the PARSED copy in IndexedDB
+  // and reads that first - so a Cache Storage copy would be 7.3 MB of dead
+  // weight that is never read after the first load. Straight to the network,
+  // IndexedDB is the store of record. It is warmed at startup, so going
+  // offline afterwards still has footprints.
+  if (url.pathname.endsWith('boston_buildings.json.gz')) return;
+
   e.respondWith((async () => {
     // The page is network-first: cache-first on a document means the app
     // freezes at whatever shipped first and no amount of reloading fixes it.
