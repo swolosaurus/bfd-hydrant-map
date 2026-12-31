@@ -2839,7 +2839,13 @@ async function showHydrants(lat, lng, label) {
         b.extend({ lat: lat - (h.lat - lat), lng: lng - (h.lng - lng) });
       }
     }
-    map.fitBounds(b, { top: 36, bottom: 36, left: 36, right: 36 });
+    // Vertical is the only binding axis: the map is a ~4:1 strip above the
+    // panel, so there is always horizontal slack. 36 px top and bottom costs
+    // a whole zoom level on a big building — at 415 Summer St the 1,423 ft
+    // footprint misses z16 by 311 ft of padding and drops to z15, which
+    // doubles the viewport to 11,862 ft wide for nothing.
+    map.fitBounds(b, ifp ? { top: 8, bottom: 8, left: 36, right: 36 }
+                         : { top: 36, bottom: 36, left: 36, right: 36 });
     google.maps.event.addListenerOnce(map, 'idle', () => {
       if (map.getZoom() > 18) map.setZoom(18);
     });
@@ -3597,7 +3603,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v101';
+  const ver = 'v102';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
