@@ -2122,6 +2122,81 @@ function routeFromSeeds(G, seeds, wantNodes, cap) {
 // Scans the whole bundle rather than growing a bbox: 25,766 haversines is
 // about a millisecond and it cannot miss a hydrant the way a too-small box
 // silently can.
+// ─────────────────────────────────────────────
+//  PERIMETER SPREAD — very large footprints
+// ─────────────────────────────────────────────
+// On a 1,400 ft building the nearest 8 by street all land on one frontage.
+// Measured at the convention center: the far corner of the hall was 1,050 ft
+// from the nearest hydrant we showed, while water sat 198 ft off the north
+// side, 226 ft northwest and 285 ft southeast — none of it on the list. A
+// company working the back of that building saw no water at all.
+//
+// So above a size threshold we keep the nearest few and spend the remaining
+// slots on whichever hydrants most reduce the distance from the WORST point
+// of the perimeter. Below the threshold nothing changes: on an ordinary
+// building the nearest 8 already surround you, and a coverage pick would
+// trade a close hydrant for a far one to no purpose.
+//
+// Adopted only when it beats the plain nearest-N on that measure, so it can
+// never make a result worse. Measured worst-corner distances:
+//   convention center 1050 -> 770 ft    Prudential      552 -> 480
+//   South Postal       596 -> 512       Boston Medical  267 -> 241
+//   TD Garden          313 -> 252       Fenway / City Hall  unchanged
+const SPREAD_MIN_EXTENT_FEET = 400;   // below this the plain nearest-N stands
+const SPREAD_KEEP_NEAREST    = 4;     // always kept, whatever coverage prefers
+const SPREAD_POOL            = 60;    // candidates considered
+const SPREAD_MAX_VERTS       = 160;   // perimeter sample — bounds the cost
+
+function spreadVerts(fp) {
+  const all = [];
+  for (const f of fp.parts) for (const ring of f.r) for (const p of ring) all.push(p);
+  if (all.length <= SPREAD_MAX_VERTS) return all;
+  const step = all.length / SPREAD_MAX_VERTS, out = [];
+  for (let i = 0; i < SPREAD_MAX_VERTS; i++) out.push(all[Math.floor(i * step)]);
+  return out;
+}
+
+// Farthest any perimeter point sits from the nearest hydrant in `list`.
+function worstCornerFt(verts, list) {
+  let worst = 0;
+  for (const [x, y] of verts) {
+    const kx = FT_PER_DEG_LAT * Math.cos(y * Math.PI / 180);
+    let best = Infinity;
+    for (const h of list) {
+      const d = Math.hypot((h.lat - y) * FT_PER_DEG_LAT, (h.lng - x) * kx);
+      if (d < best) best = d;
+    }
+    if (best > worst) worst = best;
+  }
+  return worst;
+}
+
+function spreadForCoverage(fp, ranked, pool, n, key) {
+  if (!fp || ranked.length < n) return ranked;
+  const kx = FT_PER_DEG_LAT * Math.cos(fp.bbox[0] * Math.PI / 180);
+  const extent = Math.max((fp.bbox[3] - fp.bbox[1]) * kx,
+                          (fp.bbox[2] - fp.bbox[0]) * FT_PER_DEG_LAT);
+  if (extent < SPREAD_MIN_EXTENT_FEET) return ranked;
+
+  const verts = spreadVerts(fp);
+  const baseline = worstCornerFt(verts, ranked.slice(0, n));
+
+  const pick = ranked.slice(0, SPREAD_KEEP_NEAREST);
+  const taken = new Set(pick.map(h => h.id));
+  const rest = pool.slice(0, SPREAD_POOL).filter(h => !taken.has(h.id));
+  while (pick.length < n && rest.length) {
+    let bi = -1, bw = Infinity;
+    for (let i = 0; i < rest.length; i++) {
+      const w = worstCornerFt(verts, pick.concat([rest[i]]));
+      if (w < bw) { bw = w; bi = i; }
+    }
+    if (bi < 0) break;
+    pick.push(rest.splice(bi, 1)[0]);
+  }
+  if (pick.length < n || worstCornerFt(verts, pick) >= baseline) return ranked;
+  return pick.sort((a, b) => key(a) - key(b));
+}
+
 function filterHydrantsBundle(lat, lng) {
   // Measure from the BUILDING when we know it, not from the address pin.
   // A pin is a single point; 415 Summer St is 1,700 ft across. Guarded on the
@@ -2222,7 +2297,8 @@ function filterHydrantsBundle(lat, lng) {
     if (!chosen.includes(h)) chosen.push(h);
   }
   chosen.sort((a, b) => key(a) - key(b));
-  return chosen;
+  // Big footprints only: swap some of the tail for all-round coverage.
+  return spreadForCoverage(fp, chosen, byStreet, MAX_HYDRANTS, key);
 }
 
 // Live-API hydrant fallback (returns same shape as filterHydrantsBundle)
@@ -3789,7 +3865,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v103';
+  const ver = 'v104';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
