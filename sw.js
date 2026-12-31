@@ -6,7 +6,7 @@
 // worker could re-cache the PREVIOUS build straight out of the HTTP cache. The
 // /next/ worker has been network-first since it was written; this is that same
 // fix brought over.
-const CACHE = 'bfd-hydrants-v102';
+const CACHE = 'bfd-hydrants-v103';
 const SHELL = ['./','./index.html','./manifest.json','./privacy.html',
                 './icon-192.png','./icon-512.png'];
 
@@ -44,6 +44,7 @@ self.addEventListener('fetch', e => {
       url.includes('boston_buildings.json') ||
       url.includes('boston_hydrants.json') ||
       url.includes('boston_roads.json') ||
+      url.includes('boston_addresses.json') ||
       url.includes('boston_districts.json') ||
       url.includes('boston_boxes.json') ||
       url.includes('running_cards.json') ||

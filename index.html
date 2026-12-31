@@ -820,6 +820,10 @@ const ROUTE_CAP_FEET   = 4000;   // stop Dijkstra past this; nothing useful beyo
 const KEEP_NEAREST_DIRECT = 3;   // see filterHydrantsBundle
 const ROADS_BUNDLE_URL = './boston_roads.json.gz';
 const ROADS_BUNDLE_VER = 1;
+// Boston's own address points (SAM), the same file /next/ uses. Consulted
+// BEFORE Google — see samLookup for why.
+const ADDRESSES_BUNDLE_URL = './boston_addresses.json.gz';
+const ADDRESSES_BUNDLE_VER = 1;
 // Only for the live-API fallback, which needs some bound to query with.
 const LIVE_QUERY_RADIUS_FEET = 3000;
 const BUILDING_RADIUS_FEET = 350;
@@ -871,6 +875,9 @@ let _allBuildings  = null;
 let _bundleLoading = null;  // promise while download is in flight
 // Same pattern for the hydrant bundle — { i: id, m: model, s: svcArea, y: lat, x: lng }
 let _allHydrants          = null;
+let _allAddresses         = null;
+let _addressBundleLoading = null;
+let _samKeys              = null;
 let _roadGraph            = null;
 let _roadGraphLoading     = null;
 let _hydrantBundleLoading = null;
@@ -1350,6 +1357,9 @@ function preloadBundle() {
   ensureDistrictsBundleLoaded();
   ensureBoxesBundleLoaded();
   ensureRunningCardsBundleLoaded();
+  // 1.5 MB. Wanted for the first search but never blocking it — until it
+  // lands, search geocodes through Google exactly as it always did.
+  ensureAddressesLoaded();
 }
 
 // ─────────────────────────────────────────────
@@ -1753,6 +1763,168 @@ async function ensureRoadGraphLoaded() {
   return ok;
 }
 
+// ─────────────────────────────────────────────
+//  OFFLINE ADDRESS POINTS (SAM) — consulted before Google
+// ─────────────────────────────────────────────
+//
+// Google answers an address with a `location_type`, and for a large premise
+// that is usually GEOMETRIC_CENTER: the centroid of ITS parcel polygon, not
+// a door. Two measured cases:
+//
+//   415 Summer St  GEOMETRIC_CENTER, 882 ft from the Summer St door. Still
+//                  inside the convention center, so the footprint merge
+//                  recovers it — nearest hydrant 102 ft.
+//   101 Harborside GEOMETRIC_CENTER, landing on a 641 sq ft outbuilding
+//                  91 ft SOUTH of the Hyatt. The merge then highlights the
+//                  shed, perfectly, and the hydrant 44 ft from the hotel
+//                  wall ranks 4th at 824 ft instead of 1st at 170 ft.
+//
+// The footprint layer carries no addresses, so there is no way to ask which
+// polygon IS 101 Harborside Dr — only which polygon contains a point. That
+// makes the point the whole ballgame, and Boston's own SAM points are
+// better than a parcel centroid: the city places them per address and
+// maintains them for 911 dispatch.
+//
+// 1.5 MB gzipped, cached in IndexedDB, and it makes address search work
+// with no signal — which Google never could.
+async function ensureAddressesLoaded() {
+  if (_allAddresses) return true;
+  if (_addressBundleLoading) return _addressBundleLoading;
+  _addressBundleLoading = (async () => {
+    const idbKey = `addresses_v${ADDRESSES_BUNDLE_VER}`;
+    try {
+      let data = await idbGet(idbKey);
+      if (!Array.isArray(data) || data.length < 50000) {
+        const r = await fetch(ADDRESSES_BUNDLE_URL);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const decoded = r.body.pipeThrough(new DecompressionStream('gzip'));
+        data = await new Response(decoded).json();
+        if (!Array.isArray(data) || data.length < 50000) throw new Error('shape check');
+        idbPut(idbKey, data);
+      }
+      _allAddresses = data;
+      console.log(`SAM address points ready: ${data.length}`);
+      return true;
+    } catch (e) {
+      // Not fatal — search falls through to Google exactly as before.
+      console.warn('Address bundle unavailable; geocoding via Google only.', e);
+      return false;
+    }
+  })();
+  const ok = await _addressBundleLoading;
+  _addressBundleLoading = null;
+  return ok;
+}
+
+const ABBR = {
+  // Directionals, both ways round: 2,882 records use "E", 34 use "East".
+  north: 'n', south: 's', east: 'e', west: 'w',
+  northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw',
+
+  // Suffixes. Plurals fold into the singular so "Pama Garden" still finds
+  // "Pama Gdns" - the data writes that one plural and nobody says it so.
+  street: 'st', streets: 'st', sts: 'st', str: 'st',
+  avenue: 'ave', avenues: 'ave', av: 'ave',
+  road: 'rd', roads: 'rd',
+  drive: 'dr', drives: 'dr',
+  driveway: 'drwy',
+  lane: 'ln', lanes: 'ln',
+  place: 'pl', places: 'pl',
+  court: 'ct', courts: 'ct', crt: 'ct',
+  square: 'sq', squares: 'sq', sqr: 'sq',
+  boulevard: 'blvd', boulevards: 'blvd', boul: 'blvd',
+  terrace: 'ter', terraces: 'ter', terr: 'ter',
+  parkway: 'pkwy', parkways: 'pkwy', pkway: 'pkwy',
+  highway: 'hwy', highways: 'hwy',
+  circle: 'cir', circles: 'cir',
+  circuit: 'cirt',
+  crescent: 'cres',
+  turnpike: 'tpke', tpk: 'tpke', tnpk: 'tpke',
+  expressway: 'expy', expwy: 'expy', expway: 'expy',
+  wharf: 'whf', wharves: 'whf',
+  plaza: 'plz', plazas: 'plz',
+  green: 'grn', greens: 'grn',
+  garden: 'gdn', gardens: 'gdn', gdns: 'gdn',
+  alley: 'aly', alleys: 'aly',
+  center: 'ctr', centers: 'ctr', centre: 'ctr', centres: 'ctr',
+  causeway: 'cwy',
+  view: 'vw', views: 'vw',
+  dam: 'dm',
+  extension: 'ext', extensions: 'ext',
+  heights: 'hts',
+
+  // Not suffixes - name words SAM spells out in full: 700 "Mount", 325
+  // "Point", 50 "Fort", 995 "Saint". Mapping these is what lets you type the
+  // short form you would actually say out loud.
+  mount: 'mt', fort: 'ft', point: 'pt', points: 'pt',
+  saint: 'st', saints: 'st',
+};
+
+
+function normAddr(s) {
+  return String(s).toLowerCase()
+    // Apostrophes are removed, not turned into spaces: 418 addresses have
+    // one, and "baker s aly" would match neither "bakers" nor "baker's".
+    // Written as escapes so the regex cannot depend on charset decoding.
+    .replace(/[\u0027\u2019]/g, '')
+    .replace(/[.,#]/g, ' ')
+    .trim().split(/\s+/)
+    .map(t => ABBR[t] || t)
+    .join(' ');
+}
+
+function samKeys() {
+  if (!_samKeys && _allAddresses) {
+    _samKeys = _allAddresses.map(r => normAddr(r.a + ' ' + (r.n || '')));
+  }
+  return _samKeys;
+}
+
+// A SAM point for a typed address, or null to let Google answer.
+//
+// Deliberately conservative: this runs AHEAD of Google, so a wrong offline
+// hit would be worse than a parcel centroid. It only answers when
+//   * the query leads with a house number and the record carries that number
+//   * every token of the query appears in the record
+//   * every equally-ranked match agrees to within 300 ft
+// "1 Mount Vernon St" exists in Charlestown, Dorchester and Brighton — that
+// one falls through rather than guessing. SAM also has real gaps: it holds
+// "404-412 Congress St" but not 415, and calls City Hall "1 City Hall Plz",
+// so "1 City Hall Sq" finds nothing here. Both end up at Google, which is
+// exactly where they were before.
+function samLookup(raw) {
+  const keys = samKeys();
+  if (!keys) return null;
+  const q = normAddr(raw);
+  const toks = q.split(' ');
+  if (!toks.length || !/^\d/.test(toks[0])) return null;
+  const num = toks[0];
+  const hasTokens = padded => toks.every(t => padded.includes(' ' + t));
+  const hits = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    // Cheapest possible gate, and it runs first: the street number has to
+    // lead the record too. 132,079 records, so this matters.
+    if (!k.startsWith(num)) continue;
+    const after = k.charAt(num.length);
+    if (after !== ' ' && after !== '-') continue;
+    let rank;
+    if (k.startsWith(q)) rank = 0;
+    else if (hasTokens(' ' + k)) rank = 1;
+    else continue;
+    hits.push({ rank, len: k.length, i });
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.rank - b.rank || a.len - b.len);
+  const best = _allAddresses[hits[0].i];
+  for (const h of hits) {
+    if (h.rank !== hits[0].rank) break;
+    const r = _allAddresses[h.i];
+    if (haversine(best.y, best.x, r.y, r.x) > 300) return null;   // ambiguous
+  }
+  return best;
+}
+
 async function ensureHydrantsBundleLoaded() {
   if (_allHydrants) return true;
   if (_hydrantBundleLoading) return _hydrantBundleLoading;
@@ -2145,6 +2317,20 @@ function search() {
   if (!parseBoxNumber(raw)) _explicitBox = false;
   const addr = parseNowForce(raw);
   showLoad('Locating ' + addr + '…');
+
+  // Boston's own address point first, Google only if SAM cannot answer.
+  // Google returns the centroid of its parcel for a large premise, which at
+  // 101 Harborside Dr lands on a shed 91 ft from the hotel — see samLookup.
+  // prettifyAddress strips the ", Boston, MA" tail parseNowForce adds for
+  // Google; SAM wants the bare street address.
+  const sam = samLookup(prettifyAddress(addr));
+  if (sam) {
+    const display = prettifyAddress(addr);
+    document.getElementById('addressInput').value = display;
+    showHydrants(sam.y, sam.x, display);
+    return;
+  }
+
   if (!geocoder) {
     hideLoad();
     setStatus('⚠️  Offline — address lookup needs a signal. Type a box number or use the location button.');
@@ -3603,7 +3789,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v102';
+  const ver = 'v103';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
