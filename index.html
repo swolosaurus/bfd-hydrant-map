@@ -814,7 +814,7 @@ const BUILDINGS_URL  = 'https://gis.bostonplans.org/hosting/rest/services/Boston
 // Downloaded once and cached forever in IndexedDB.
 // Bump *_BUNDLE_VER to force re-download when a dataset is regenerated.
 const BUNDLE_URL          = './boston_buildings.json.gz';
-const BUNDLE_VER          = 1;
+const BUNDLE_VER          = 2;   // 2 adds "c" = same-building group id (OSM outline)
 const HYDRANT_BUNDLE_URL  = './boston_hydrants.json.gz';
 const HYDRANT_BUNDLE_VER  = 5;   // 5 adds "p":1 on privately owned hydrants
 const DISTRICT_BUNDLE_URL = './boston_districts.json.gz';
@@ -3995,7 +3995,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v110';
+  const ver = 'v111';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
