@@ -41,6 +41,11 @@ no `c` fields and the large-building highlights regress silently.
 
     python build_building_groups.py            # fetch + tag
     python build_building_groups.py --no-fetch # reuse osm_buildings/ cache
+
+osm_buildings/ is ~52 MB of Overpass tiles and is GITIGNORED, so a fresh
+clone has to fetch (135 tiles, ~5 min, rate-limited to roughly 1/sec).  The
+fetch is resumable: tiles already on disk are skipped, so a failed run is
+just re-run.
 """
 import gzip, json, math, os, ssl, sys, time, urllib.parse, urllib.request
 
