@@ -920,12 +920,40 @@ let _cardsBundleLoading    = null;
 //    "BHA-WASHINGTON MANOR 1701 WASHINGTON ST BO BSTN, Cross: ..."
 //    "MBTA STA-JFK / UMASS 875 COLUMBIA RD DO BSTN"
 // ─────────────────────────────────────────────
+// Street-type words, used to pick the address line out of a multi-line blob.
+const STREET_WORD = /\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|pl|place|sq|square|ter|terrace|way|pkwy|parkway|hwy|highway|row|wharf|whf|cir|circle|path|plz|plaza|xing|crossing|park|bldg)\b\.?/i;
+
 function parseNowForce(raw) {
   if (!raw || !raw.trim()) return '';
-  let addr = raw.split(/,?\s*Cross:/i)[0].trim();
-  // Start from the first house number
-  const m = addr.match(/\b(\d+\s+\S.+)/);
-  if (m) addr = m[1];
+  const body = String(raw).split(/,?\s*Cross:/i)[0];
+
+  // Pick the LINE that looks like a street address, not the first run of
+  // digits in the whole blob. \s matches a newline, so the old scan walked
+  // straight across one: "Box 1356\n55 FRUIT ST BSTN" came out as
+  // "1356 55 Fruit St" and missed, and "Engine 4\nStruct Fire\n1 HOTEL DR"
+  // as "4 Struct Fire". Single-line input behaves exactly as before.
+  // This matters for the Android clipboard path and for OCR of a dispatch
+  // screen on iOS, where the address is never the first number on screen.
+  let addr = null;
+  for (const line of body.split(/[\r\n]+/)) {
+    // A label and its own number can share the line with the address -
+    // "Box 3311 1 HOTEL DR EB BSTN" - and the scan below would start at
+    // 3311. Drop the label first.
+    const t = line.trim()
+      .replace(/^(?:nearest\s+)?(?:box|bx|incident|inc|call|run|alarm)\s*#?\s*\d+\s*[-:,]?\s*/i, '');
+    if (!t || !STREET_WORD.test(t)) continue;
+    // Keep a hyphenated range intact: SAM stores "215-239 Charles St" under
+    // exactly that key, and requiring whitespace after the number made the
+    // match start at 239, which SAM does not hold.
+    const hit = t.match(/\b\d+[A-Za-z]?(?:\s*-\s*\d+[A-Za-z]?)?\s+\S.*/);
+    if (hit) { addr = hit[0]; break; }
+  }
+  if (addr === null) {
+    // No street word anywhere - fall back to the original scan.
+    addr = body.trim();
+    const m = addr.match(/\b(\d+\s+\S.+)/);
+    if (m) addr = m[1];
+  }
   // Strip BFD neighborhood codes
   addr = addr.replace(
     /\b(DO|RX|JP|BO|BR|WR|HP|CH|EB|SB|NE|AL|CB|HI|MV|BB|DT|SO|NB|LY|WE|EG|FH|GE|NI|CI|RO)\b\s*/gi, ''
@@ -4017,7 +4045,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v112';
+  const ver = 'v113';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;
