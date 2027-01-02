@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.27';
+const BUILD = 'next-1.28';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -572,7 +572,7 @@ const B = {
   // outline. This is BPDA's own geometry: 128,601 parts, exact, viewport-
   // independent, and the same file the live app already serves one directory
   // up. Bbox + rings, no attributes at all.
-  buildings: { url: '../boston_buildings.json.gz', ver: 2,
+  buildings: { url: '../boston_buildings.json.gz', ver: 3,
                ok: d => Array.isArray(d) && d.length > 100000 },
 };
 
@@ -1301,6 +1301,28 @@ function incidentFootprint(lat, lng, pool) {
       for (let i = 0; i < pool.length; i++)
         if (!set.has(i) && pool[i].c !== undefined && cIds.has(pool[i].c)) set.add(i);
     }
+
+    // ── Campus tier: hospitals ────────────────────────────────────────
+    // A hospital is one fireground but many buildings, and OSM maps the
+    // site with amenity=hospital and NO building tag - so the grouping
+    // above, which keys off building outlines, never sees it. Mass
+    // General came out at 148,061 sqft of a campus holding 528,143 sqft
+    // across 135 parts.
+    //
+    // Gated on the SEED, not on any merged part. MGH's buildings are
+    // physically joined, so the vertex merge already spans five separate
+    // OSM buildings there; widening on every member would let a
+    // neighbour that merely abuts the hospital drag the whole complex
+    // in. Searching an address INSIDE the campus is the signal.
+    // 19 campuses in Boston, 202-1,890 ft across. The Liberty Hotel -
+    // the old Charles St Jail, on MGH land - falls outside the site and
+    // keeps its own 21,029 sqft.
+    if (pool[seed] && pool[seed].k !== undefined) {
+      const kId = pool[seed].k;
+      for (let i = 0; i < pool.length; i++)
+        if (!set.has(i) && pool[i].k === kId) set.add(i);
+    }
+
     const parts = [...set].map(i => pool[i]);
     const rings = [];
     const bbox = [90, 180, -90, -180];

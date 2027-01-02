@@ -26,6 +26,16 @@ The app UNIONS this group with its own vertex merge, never replaces it: at MGH
 the OSM "White Building" is narrower than the campus merge, so replacing would
 shrink a good answer.
 
+A SECOND, coarser tier handles hospital campuses.  A hospital is one fireground
+but many buildings, and OSM maps the site with `amenity=hospital` and NO
+`building` tag -- so the building pass above never sees it.  Mass General came
+out at 148,061 sqft of a campus that holds 528,143 sqft across 135 parts.
+Parts inside a hospital site get `k`; the app adds that campus only when the
+SEARCHED address is itself inside it, so a neighbour that merely abuts the
+hospital does not drag the whole complex in.  19 campuses in Boston,
+202-1,890 ft across.  Verified the Liberty Hotel (the old Charles St Jail, on
+MGH land) falls OUTSIDE the MGH site and keeps its own 21,029 sqft.
+
 RE-RUN THIS after any rebuild of boston_buildings.json.gz -- a fresh bundle has
 no `c` fields and the large-building highlights regress silently.
 
@@ -95,11 +105,41 @@ def fetch_osm():
                  "the %d failed tile(s)" % failed)
 
 
+def fetch_sites():
+    """Hospital campus outlines: amenity=hospital, usually with no building tag."""
+    path = os.path.join(CACHE, "_hospital_sites.json")
+    if os.path.exists(path):
+        with open(path) as fh:
+            return json.load(fh)
+    q = ('[out:json][timeout:180];'
+         '(way["amenity"="hospital"](%s,%s,%s,%s);'
+         ' relation["amenity"="hospital"](%s,%s,%s,%s););out geom tags;'
+         % (S0, W0, N0, E0, S0, W0, N0, E0))
+    req = urllib.request.Request(
+        OVERPASS, data=urllib.parse.urlencode({"data": q}).encode(),
+        headers={"User-Agent": "hydrant-maps-build/1.0"})
+    d = json.load(urllib.request.urlopen(req, timeout=240, context=_ctx))
+    out = []
+    for el in d.get("elements", []):
+        g = el.get("geometry")
+        if not g or len(g) < 4:
+            continue
+        out.append({"i": el["id"], "n": el.get("tags", {}).get("name"),
+                    "r": [[round(p["lon"], 7), round(p["lat"], 7)] for p in g]})
+    os.makedirs(CACHE, exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump(out, fh)
+    print("hospital sites fetched: %d" % len(out))
+    return out
+
+
 def load_osm():
     if not os.path.isdir(CACHE):
         sys.exit("no %s -- run without --no-fetch first" % CACHE)
     seen, out = set(), []
     for fn in sorted(os.listdir(CACHE)):
+        if fn.startswith("_"):            # _hospital_sites.json is not a tile
+            continue
         with open(os.path.join(CACHE, fn)) as fh:
             for w in json.load(fh):
                 if w["i"] in seen:          # a building on a tile seam is in both
@@ -127,7 +167,8 @@ def main():
     if "--no-fetch" not in sys.argv:
         fetch_osm()
     osm = load_osm()
-    print("OSM buildings (deduped): %s" % format(len(osm), ","))
+    sites = fetch_sites()
+    print("OSM buildings (deduped): %s   hospital sites: %d" % (format(len(osm), ","), len(sites)))
 
     with gzip.open(BUNDLE) as fh:
         parts = json.load(fh)
@@ -163,12 +204,41 @@ def main():
     print("groups of 2+ parts: %s  covering %s parts"
           % (format(len(multi), ","), format(sum(len(m) for m in multi.values()), ",")))
 
+    # ── campus tier: hospital sites ──────────────────────────────────────
+    for site in sites:
+        lats = [p[1] for p in site["r"]]
+        lons = [p[0] for p in site["r"]]
+        site["b"] = (min(lats), min(lons), max(lats), max(lons))
+    camp = [-1] * len(parts)
+    for p, rec in enumerate(parts):
+        b = rec["b"]
+        cy, cx = (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0
+        for si, site in enumerate(sites):
+            sb = site["b"]
+            if not (sb[0] <= cy <= sb[2] and sb[1] <= cx <= sb[3]):
+                continue
+            if point_in_ring(cx, cy, site["r"]):
+                camp[p] = si
+                break
+    cmembers = {}
+    for p, si in enumerate(camp):
+        if si >= 0:
+            cmembers.setdefault(si, []).append(p)
+    cmulti = {si: m for si, m in cmembers.items() if len(m) > 1}
+    print("hospital campuses with 2+ parts: %d  covering %s parts"
+          % (len(cmulti), format(sum(len(m) for m in cmulti.values()), ",")))
+
     for rec in parts:
         rec.pop("c", None)
+        rec.pop("k", None)
     # order ids by first member so the field gzips well
     for gid, h in enumerate(sorted(multi, key=lambda k: min(multi[k]))):
         for p in multi[h]:
             parts[p]["c"] = gid
+
+    for kid, si in enumerate(sorted(cmulti, key=lambda k: min(cmulti[k]))):
+        for p in cmulti[si]:
+            parts[p]["k"] = kid
 
     before = os.path.getsize(BUNDLE)
     blob = gzip.compress(json.dumps(parts, separators=(",", ":")).encode(), 9)
@@ -176,8 +246,10 @@ def main():
         fh.write(blob)
     print("bundle: %.2f MB -> %.2f MB  (%+.1f KB)"
           % (before / 1048576.0, len(blob) / 1048576.0, (len(blob) - before) / 1024.0))
-    print("\nBump the buildings `ver` in next/index.html and the sw CACHE, "
-          "or phones keep the untagged bundle.")
+    print("\nBump BOTH BUNDLE_VER in index.html AND the buildings `ver` in "
+          "next/index.html (and the sw CACHE), or phones keep the untagged\n"
+          "bundle -- the live app caches the PARSED bundle in IndexedDB under "
+          "bundle_v${BUNDLE_VER} and a sw bump alone does not clear it.")
 
 
 if __name__ == "__main__":
