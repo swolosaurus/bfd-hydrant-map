@@ -1916,14 +1916,68 @@ function samKeys() {
 // "404-412 Congress St" but not 415, and calls City Hall "1 City Hall Plz",
 // so "1 City Hall Sq" finds nothing here. Both end up at Google, which is
 // exactly where they were before.
+// ── Locality tail ────────────────────────────────────────────────────────
+// A SAM key is "<address> <neighborhood>" - "99 brooks st e boston". It has
+// no city and no state, so a query that arrives as "1 Hotel Dr, Boston, MA
+// 02128" - which is how a share, a paste, or an ordinary person types it -
+// matched NOTHING and fell through to Google. Measured over 1,500 real
+// addresses, bare queries resolved 1,442 times and the same addresses with
+// ", Boston, MA 02128" appended resolved ZERO times. The offline geocoder
+// was effectively dead for anything but a bare street address.
+//
+// "boston" is stripped as a city word, but it is also the tail of the
+// NEIGHBOURHOODS "East Boston" and "South Boston", so it is never stripped
+// when a direction precedes it - otherwise "1 Hotel Dr, East Boston" became
+// "1 hotel dr e".
+const SAM_LOCALITY = new Set(['usa','us','united','states','ma','mass','massachusetts','boston']);
+const SAM_DIR = new Set(['e','w','n','s','ne','nw','se','sw']);
+const samIsZip = t => /^\d{5}(\d{4})?$/.test(t);
+
+function samAllLocality(toks) {
+  return toks.length > 0 && toks.every((t, i) =>
+    (samIsZip(t) || SAM_LOCALITY.has(t)) &&
+    !(t === 'boston' && i > 0 && SAM_DIR.has(toks[i - 1])));
+}
+
+// Longest first: "1 hotel dr e boston" before "1 hotel dr", so a neighborhood
+// still disambiguates when one is given. Whole comma SEGMENTS only - backing
+// off token by token is what once turned "27 Bow St" into "27 bow", which
+// matched 27 Bowdoin St 8.5 miles away.
+function samCandidates(raw) {
+  const segs = String(raw).split(',')
+    .map(x => normAddr(x).split(' ').filter(Boolean))
+    .filter(a => a.length);
+  while (segs.length > 1 && samAllLocality(segs[segs.length - 1])) segs.pop();
+  if (segs.length === 1) {                       // no commas: "415 Summer St Boston MA 02210"
+    const t = segs[0];
+    while (t.length > 2 && samAllLocality([t[t.length - 1]]) &&
+           !(t[t.length - 1] === 'boston' && SAM_DIR.has(t[t.length - 2]))) t.pop();
+  }
+  const parts = segs.map(a => a.join(' '));
+  const out = [];
+  for (let n = parts.length; n >= 1; n--) out.push(parts.slice(0, n).join(' '));
+  return [...new Set(out)];
+}
+
 function samLookup(raw) {
+  for (const q of samCandidates(raw)) {
+    const r = samMatch(q);
+    if (r) return r;
+  }
+  return null;
+}
+
+function samMatch(q) {
   const keys = samKeys();
   if (!keys) return null;
-  const q = normAddr(raw);
   const toks = q.split(' ');
   if (!toks.length || !/^\d/.test(toks[0])) return null;
   const num = toks[0];
-  const hasTokens = padded => toks.every(t => padded.includes(' ' + t));
+  // Whole tokens, both ends. The old test was padded.includes(' ' + t) - a
+  // token PREFIX test - so " bow" matched " bowdoin" and " warren" matched
+  // " warrenton". That alone produced 23 wrong answers in 1,500, some of
+  // them miles out.
+  const hasTokens = padded => toks.every(t => padded.includes(' ' + t + ' '));
   const hits = [];
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -1934,7 +1988,7 @@ function samLookup(raw) {
     if (after !== ' ' && after !== '-') continue;
     let rank;
     if (k.startsWith(q)) rank = 0;
-    else if (hasTokens(' ' + k)) rank = 1;
+    else if (hasTokens(' ' + k + ' ')) rank = 1;
     else continue;
     hits.push({ rank, len: k.length, i });
   }
@@ -3912,7 +3966,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v108';
+  const ver = 'v109';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;

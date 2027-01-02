@@ -520,7 +520,7 @@
 //  retires the live app's 7.3 MB buildings bundle outright.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BUILD = 'next-1.24';
+const BUILD = 'next-1.25';
 
 // Absolute base for this directory. It must be absolute, not './…': MapLibre
 // requests glyphs from inside a worker created from a blob: URL, where a
@@ -2893,16 +2893,52 @@ function addrKeys() {
 
 const MAX_BOX_HITS = 3, MAX_ADDR_HITS = 7;
 
-function findMatches(raw) {
+// An address key here is "<address> <neighborhood>" — no city, no state. So
+// a pasted "1 Hotel Dr, Boston, MA 02128" matched nothing. Strip the
+// locality tail. "boston" is a city word but also the tail of the
+// NEIGHBORHOODS East Boston and South Boston, so never strip it behind a
+// direction. Whole comma segments only — dropping single trailing tokens is
+// what turned "27 Bow St" into "27 bow", which matched 27 Bowdoin St.
+const LOCALITY = new Set(['usa','us','united','states','ma','mass','massachusetts','boston']);
+const LOC_DIR = new Set(['e','w','n','s','ne','nw','se','sw']);
+
+function stripLocality(raw) {
+  const segs = String(raw).split(',')
+    .map(x => norm(x).split(' ').filter(Boolean)).filter(a => a.length);
+  if (!segs.length) return norm(raw);
+  const allLoc = t => t.length > 0 && t.every((w, i) =>
+    (/^\d{5}(\d{4})?$/.test(w) || LOCALITY.has(w)) &&
+    !(w === 'boston' && i > 0 && LOC_DIR.has(t[i - 1])));
+  while (segs.length > 1 && allLoc(segs[segs.length - 1])) segs.pop();
+  if (segs.length === 1) {
+    const t = segs[0];
+    while (t.length > 2 && allLoc([t[t.length - 1]]) &&
+           !(t[t.length - 1] === 'boston' && LOC_DIR.has(t[t.length - 2]))) t.pop();
+  }
+  return segs.map(a => a.join(' ')).join(' ');
+}
+
+function findMatches(rawIn) {
+  // Try what was typed; if the locality tail is all that stood in the way,
+  // try again without it rather than showing an empty list.
+  const direct = findMatchesExact(rawIn);
+  if (direct.length) return direct;
+  const stripped = stripLocality(rawIn);
+  return stripped && stripped !== norm(rawIn) ? findMatchesExact(stripped) : direct;
+}
+
+function findMatchesExact(raw) {
   const q = norm(raw);
   if (q.length < 2) return [];
   const toks = q.split(' ');
   const out = [];
 
-  // Every token has to start a word, not merely appear somewhere. A plain
-  // substring test let "west" — abbreviated to "w" — match the w in
-  // "broadway", so searching West Broadway offered East Broadway.
-  const hasTokens = padded => toks.every(t => padded.includes(' ' + t));
+  // Every token has to BE a word, not merely start one. A plain substring
+  // test let "west" — abbreviated to "w" — match the w in "broadway", so
+  // searching West Broadway offered East Broadway. Padding only the front
+  // fixed half of it: " bow" still matched " bowdoin" and " warren" matched
+  // " warrenton". Pad both ends.
+  const hasTokens = padded => toks.every(t => padded.includes(' ' + t + ' '));
 
   // Boxes: by number prefix, or by cross streets. 1,850 records — free.
   const boxHits = [];
@@ -2910,7 +2946,7 @@ function findMatches(raw) {
     const n = String(b.n).toLowerCase();
     let rank = -1;
     if (n.startsWith(q)) rank = 0;
-    else if (hasTokens(' ' + norm(b.l || ''))) rank = 1;
+    else if (hasTokens(' ' + norm(b.l || '') + ' ')) rank = 1;
     if (rank >= 0) boxHits.push({ rank, len: n.length, kind: 'box',
                                   main: 'BOX ' + b.n, sub: b.l || '', y: b.y, x: b.x });
   }
@@ -2928,7 +2964,7 @@ function findMatches(raw) {
       if (numFirst && !k.startsWith(numFirst)) continue;
       let rank;
       if (k.startsWith(q)) rank = 0;
-      else if (hasTokens(' ' + k)) rank = 1;
+      else if (hasTokens(' ' + k + ' ')) rank = 1;
       else continue;
       hits.push({ rank, len: k.length, i });
       if (hits.length > 400) break;          // enough to rank well, cheap to sort
