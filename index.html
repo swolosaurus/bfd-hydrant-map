@@ -1208,6 +1208,35 @@ function incidentFootprint(lat, lng, pool) {
   return finish(comp);
 
   function finish(set) {
+    // ── Same-building group, decided offline ──────────────────────────
+    // Connectivity above is EXACT SHARED VERTICES. Walls digitized
+    // separately never coincide, so a part that physically abuts the
+    // building is missed: 215 Charles St highlighted 509 sqft of the
+    // 21,029 sqft Liberty Hotel; 10 Rowes Whf, 1,121 of 95,854.
+    //
+    // Merging on geometric TOUCH instead is categorically unsafe here -
+    // Boston is built wall to wall. A 2 ft touch-chain from 215 Charles
+    // welds 116 parts, 481,469 sqft, 1,001 ft, straight through Mass
+    // General; Back Bay rows weld 33 houses. No tolerance works, and SAM
+    // address density does not separate the two either (Liberty's chain
+    // holds 33 distinct addresses, a Back Bay row 32).
+    //
+    // So grouping is decided at BUILD time by which OpenStreetMap
+    // building polygon contains a part's centroid - a mapper's judgment
+    // of where one building ends. Parts in a multi-part group carry `c`.
+    // 6,527 groups over 19,385 parts, +49 KB gzipped. Row houses are
+    // separate OSM polygons and stay separate; verified on Marlborough,
+    // Commonwealth and Chestnut.
+    //
+    // UNION, never replacement: at MGH the OSM "White Building" is
+    // NARROWER than the campus merge, so replacing would SHRINK a good
+    // answer. This can only grow a footprint.
+    const cIds = new Set();
+    for (const i of set) if (pool[i].c !== undefined) cIds.add(pool[i].c);
+    if (cIds.size) {
+      for (let i = 0; i < pool.length; i++)
+        if (!set.has(i) && pool[i].c !== undefined && cIds.has(pool[i].c)) set.add(i);
+    }
     const parts = [...set].map(i => pool[i]);
     const rings = [];
     const bbox = [90, 180, -90, -180];
@@ -3966,7 +3995,7 @@ if ('serviceWorker' in navigator) {
 
 // Version badge — bumped each build so you can confirm which code is live.
 (function(){
-  const ver = 'v109';
+  const ver = 'v110';
   const el = document.createElement('div');
   el.id = 'versionBadge';
   el.textContent = ver;

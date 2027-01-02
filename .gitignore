@@ -12,3 +12,4 @@ __pycache__/
 # intermediate from parse_running_cards.py; merge_running_cards.py consumes it
 running_cards_v21.json
 parse_skipped.txt
+osm_buildings/
